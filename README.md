@@ -1,7 +1,50 @@
 # pi-fenced
 
 PI coding agent extension and launcher for running PI in a
-Fence sandbox and configuring Fence policy out of process.
+Fence sandbox with a safe, out-of-process Fence policy update
+flow.
+
+## Why pi-fenced exists
+
+Running `pi` under Fence is only half of the problem. A practical
+setup also needs a safe way to change sandbox policy when a
+session discovers it needs more or less access.
+
+If the in-session agent can edit the active Fence config directly,
+it can weaken or bypass the sandbox that is supposed to constrain
+it. If it cannot, users still need a usable handoff to propose,
+review, apply, and recover from policy changes.
+
+`pi-fenced` adds that missing operational layer for PI.
+
+## Problems it solves
+
+- **One safe entrypoint.** `pi-fenced` launches PI under Fence by
+  default, bootstraps base config and presets, and keeps the
+  runtime launcher-managed.
+- **No in-session self-bypass.** `/configure-fence` creates a
+  proposal and request, but the actual apply step happens outside
+  PI with an explicit human yes/no decision.
+- **Safer config updates.** Proposed changes are validated,
+  checked against a base hash, applied atomically, and rolled
+  back on failure.
+- **Default control-plane protection.** Active Fence files and
+  `pi-fenced` control-plane files are write-locked during normal
+  runs unless the user explicitly unlocks maintenance mode.
+- **Clipboard-backed pasteboard access on macOS.** Optional
+  launcher-managed pasteboard opt-in enables fenced programmatic
+  macOS pasteboard access, including pasted-image workflows,
+  without hand-editing Fence JSON.
+- **Usable day-to-day flow.** After the assisted sandbox
+  configuration change, the launcher can restart PI into the same
+  session and preserve normal PI launch arguments.
+- **Node proxy-env friction reduction.** Launcher-managed PI
+  sessions default `NODE_USE_ENV_PROXY=1`, so Node-based tools
+  using `fetch` or built-in HTTP(S) can reach allowed hosts
+  without a manual shell export.
+- **Better policy authoring.** `/configure-fence` is grounded in
+  a canonical Fence configuration reference, which improves
+  proposal quality for non-trivial Fence JSON.
 
 ## Implemented scope (v1)
 
@@ -128,6 +171,16 @@ The footer status label for key `pi-fenced` indicates launcher mode:
   non-default preset
 - `yolo` when launcher runs with `--without-fence`
 
+### Managed child environment defaults
+
+Launcher-managed PI child processes also use these defaults:
+
+- `NODE_USE_ENV_PROXY=1` when the caller did not already set it
+- This lets Node-based tools using `fetch` or built-in HTTP(S)
+  pick up proxy environment variables automatically.
+- This does **not** fix raw `node:dns` lookups or other
+  direct-socket clients.
+
 ### Global preset ownership
 
 Global presets live under:
@@ -247,7 +300,8 @@ Notes:
   preference for later fenced runs
 - macOS pasteboard access is an explicit opt-in for programmatic system
   pasteboard reads by the fenced Pi process; it is broader than ordinary
-  terminal text paste
+  terminal text paste and is what clipboard-backed pasted-image flows
+  need under Fence
 - the persistent macOS pasteboard preference has no effect in
   `--without-fence` mode
 
