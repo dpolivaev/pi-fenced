@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { createPiTempRoot } from "./tmp-paths.ts";
 import {
 	APPLY_CALLER_ENV_KEY,
 	APPLY_CALLER_ENV_VALUE,
@@ -34,8 +35,7 @@ function sha256(content: string): string {
 }
 
 function createTestPaths(): TestPaths {
-	mkdirSync("/tmp/pi", { recursive: true });
-	const rootDir = mkdtempSync("/tmp/pi/pi-fenced-apply-");
+	const rootDir = createPiTempRoot("pi-fenced-apply-");
 	const runtimeDir = join(rootDir, "runtime");
 	const controlDir = join(runtimeDir, "control");
 	const proposalsDir = join(runtimeDir, "proposals");

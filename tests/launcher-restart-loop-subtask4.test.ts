@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ApplyOutcome } from "../apply/outcome.ts";
+import { createActiveLaunchStatePath } from "../launcher/active-launch-state.ts";
 import {
 	buildRelaunchPiArgs,
 	runPiFencedWithRestartLoop,
 	stripSessionSelectorArgs,
 } from "../launcher/pi-fenced.ts";
+import { resolvePiFencedRoot } from "../runtime-root.ts";
+import { TEST_TMPDIR, piTmpPath } from "./tmp-paths.ts";
 
 function createGlobalPaths() {
 	return {
@@ -24,6 +27,17 @@ function createResolvedPreset() {
 		presetName: "default-configuration",
 		presetPath: "/Users/test/.pi/agent/fence/presets/default-configuration.json",
 	};
+}
+
+const TEST_RUNTIME_ROOT = resolvePiFencedRoot({
+	tmpParentDir: TEST_TMPDIR,
+	uid: typeof process.getuid === "function" ? process.getuid() : 501,
+});
+const TEST_LOCKED_SETTINGS_PATH = `${TEST_RUNTIME_ROOT}/runtime/launcher-locked-settings.json`;
+const TEST_CURRENT_SESSION_PATH = piTmpPath("sessions", "current.jsonl");
+
+function createTestActiveLaunchStatePath(runId: string): string {
+	return createActiveLaunchStatePath({ runtimeRoot: TEST_RUNTIME_ROOT, runId });
 }
 
 test("stripSessionSelectorArgs removes session selector arguments only", () => {
@@ -49,9 +63,9 @@ test("buildRelaunchPiArgs injects tracked session and preserves non-session args
 	assert.deepEqual(
 		buildRelaunchPiArgs(
 			["--model", "provider/model", "--continue", "hello"],
-			"/tmp/pi/sessions/current.jsonl",
+			TEST_CURRENT_SESSION_PATH,
 		),
-		["--session", "/tmp/pi/sessions/current.jsonl", "--model", "provider/model", "hello"],
+		["--session", TEST_CURRENT_SESSION_PATH, "--model", "provider/model", "hello"],
 	);
 });
 
@@ -59,7 +73,7 @@ test("buildRelaunchPiArgs keeps original args when --no-session is enabled", () 
 	assert.deepEqual(
 		buildRelaunchPiArgs(
 			["--no-session", "--model", "provider/model", "hello"],
-			"/tmp/pi/sessions/current.jsonl",
+			TEST_CURRENT_SESSION_PATH,
 		),
 		["--no-session", "--model", "provider/model", "hello"],
 	);
@@ -92,7 +106,7 @@ test("runPiFencedWithRestartLoop returns PI exit code when no request is pending
 			writeLockedSettingsFile: () => {
 				lockCalls += 1;
 				return {
-					settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+					settingsPath: TEST_LOCKED_SETTINGS_PATH,
 					protectedWritePaths: [],
 				};
 			},
@@ -128,7 +142,7 @@ test("runPiFencedWithRestartLoop returns PI exit code when no request is pending
 	assert.deepEqual(launchInputs[0], {
 		withoutFence: false,
 		fenceMonitor: false,
-		configPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+		configPath: TEST_LOCKED_SETTINGS_PATH,
 		piArgs: ["--model", "provider/model"],
 		baseEnv: { PATH: "/bin" },
 	});
@@ -166,7 +180,7 @@ test("runPiFencedWithRestartLoop restarts after applied request", async () => {
 				permissionsAdjusted: false,
 			}),
 			writeLockedSettingsFile: () => ({
-				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				settingsPath: TEST_LOCKED_SETTINGS_PATH,
 				protectedWritePaths: [],
 			}),
 			validateFenceConfig: () => {},
@@ -228,7 +242,7 @@ test("runPiFencedWithRestartLoop keeps original preset across automatic restart"
 				permissionsAdjusted: false,
 			}),
 			writeLockedSettingsFile: () => ({
-				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				settingsPath: TEST_LOCKED_SETTINGS_PATH,
 				protectedWritePaths: [],
 			}),
 			validateFenceConfig: () => {},
@@ -281,13 +295,13 @@ test("runPiFencedWithRestartLoop resumes tracked session on restart", async () =
 				permissionsAdjusted: false,
 			}),
 			writeLockedSettingsFile: () => ({
-				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				settingsPath: TEST_LOCKED_SETTINGS_PATH,
 				protectedWritePaths: [],
 			}),
 			validateFenceConfig: () => {},
 			createActiveLaunchStatePath: () =>
-				"/tmp/pi-fenced/runtime/active-launch.launcher-test.json",
-			readActiveLaunchSessionPath: () => "/tmp/pi/sessions/current.jsonl",
+				createTestActiveLaunchStatePath("launcher-test-resume"),
+			readActiveLaunchSessionPath: () => TEST_CURRENT_SESSION_PATH,
 			buildLaunchSpec: (input) => {
 				buildInputs.push({ piArgs: input.piArgs });
 				return { command: "fence", args: [], env: {} };
@@ -316,7 +330,7 @@ test("runPiFencedWithRestartLoop resumes tracked session on restart", async () =
 		{
 			piArgs: [
 				"--session",
-				"/tmp/pi/sessions/current.jsonl",
+				TEST_CURRENT_SESSION_PATH,
 				"--model",
 				"provider/model",
 				"hello",
@@ -357,7 +371,7 @@ test("runPiFencedWithRestartLoop uses persistent macOS pasteboard overlay across
 					enableMacosPasteboard: input.enableMacosPasteboard,
 				});
 				return {
-					settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+					settingsPath: TEST_LOCKED_SETTINGS_PATH,
 					protectedWritePaths: [],
 				};
 			},
@@ -394,11 +408,11 @@ test("runPiFencedWithRestartLoop uses persistent macOS pasteboard overlay across
 	]);
 	assert.deepEqual(buildInputs, [
 		{
-			configPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+			configPath: TEST_LOCKED_SETTINGS_PATH,
 			piArgs: ["--model", "provider/model", "hello"],
 		},
 		{
-			configPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+			configPath: TEST_LOCKED_SETTINGS_PATH,
 			piArgs: ["--model", "provider/model", "hello"],
 		},
 	]);
@@ -422,13 +436,13 @@ test("runPiFencedWithRestartLoop keeps --no-session runs ephemeral across restar
 				permissionsAdjusted: false,
 			}),
 			writeLockedSettingsFile: () => ({
-				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				settingsPath: TEST_LOCKED_SETTINGS_PATH,
 				protectedWritePaths: [],
 			}),
 			validateFenceConfig: () => {},
 			createActiveLaunchStatePath: () =>
-				"/tmp/pi-fenced/runtime/active-launch.launcher-test.json",
-			readActiveLaunchSessionPath: () => "/tmp/pi/sessions/current.jsonl",
+				createTestActiveLaunchStatePath("launcher-test-no-session"),
+			readActiveLaunchSessionPath: () => TEST_CURRENT_SESSION_PATH,
 			buildLaunchSpec: (input) => {
 				buildInputs.push({ piArgs: input.piArgs });
 				return { command: "fence", args: [], env: {} };
@@ -489,7 +503,7 @@ test("runPiFencedWithRestartLoop continues after malformed request outcome", asy
 				permissionsAdjusted: false,
 			}),
 			writeLockedSettingsFile: () => ({
-				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				settingsPath: TEST_LOCKED_SETTINGS_PATH,
 				protectedWritePaths: [],
 			}),
 			validateFenceConfig: () => {},
@@ -552,7 +566,7 @@ test("runPiFencedWithRestartLoop preserves launcher mode and PI args across rest
 			writeLockedSettingsFile: () => {
 				lockCalls += 1;
 				return {
-					settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+					settingsPath: TEST_LOCKED_SETTINGS_PATH,
 					protectedWritePaths: [],
 				};
 			},

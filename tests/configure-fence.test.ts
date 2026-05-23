@@ -17,6 +17,7 @@ import {
 	toScopeAnalysis,
 	type MutationProposalToolArguments,
 } from "../configure-fence.ts";
+import { sharedRuntimePath } from "./tmp-paths.ts";
 
 function makeToolCall(name: string, args: Record<string, unknown>): ToolCall {
 	return {
@@ -50,16 +51,17 @@ test("normalizeRequestValidity rejects invalid values", () => {
 });
 
 test("buildScopeAnalysisPrompt includes no-merge precedence", () => {
+	const sessionConfigPath = sharedRuntimePath("sessions", "abc", "fence.json");
 	const prompt = buildScopeAnalysisPrompt({
 		requestText: "allow github.com",
-		sessionConfigPath: "/tmp/pi-fenced/sessions/abc/fence.json",
+		sessionConfigPath,
 		workspaceConfigPath: "/workspace/app/fence.json",
 		globalConfigPath: "/Users/test/.config/fence/fence.json",
 	});
 
 	assert.match(prompt, /Call the provided tool exactly once/);
 	assert.match(prompt, /allow github\.com/);
-	assert.match(prompt, /session: \/tmp\/pi-fenced\/sessions\/abc\/fence\.json/);
+	assert.ok(prompt.includes(`session: ${sessionConfigPath}`));
 	assert.match(prompt, /workspace: \/workspace\/app\/fence\.json/);
 	assert.match(prompt, /global: \/Users\/test\/.config\/fence\/fence\.json/);
 	assert.match(prompt, /exactly one scope file is active/);

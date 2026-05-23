@@ -1,21 +1,21 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { createPiTempRoot, piTmpPath } from "./tmp-paths.ts";
 import {
 	readLauncherPreferences,
 	writeLauncherPreferences,
 } from "../launcher/preferences.ts";
 
 test("readLauncherPreferences defaults when file is missing", () => {
-	assert.deepEqual(readLauncherPreferences("/tmp/pi/nonexistent-preferences.json"), {
+	assert.deepEqual(readLauncherPreferences(piTmpPath("nonexistent-preferences.json")), {
 		allowMacosPasteboard: false,
 	});
 });
 
 test("writeLauncherPreferences persists allowMacosPasteboard", () => {
-	mkdirSync("/tmp/pi", { recursive: true });
-	const root = mkdtempSync("/tmp/pi/pi-fenced-preferences-");
+	const root = createPiTempRoot("pi-fenced-preferences-");
 	const preferencesPath = join(root, "preferences.json");
 
 	try {
@@ -36,8 +36,7 @@ test("writeLauncherPreferences persists allowMacosPasteboard", () => {
 });
 
 test("writeLauncherPreferences persists explicit false value", () => {
-	mkdirSync("/tmp/pi", { recursive: true });
-	const root = mkdtempSync("/tmp/pi/pi-fenced-preferences-false-");
+	const root = createPiTempRoot("pi-fenced-preferences-false-");
 	const preferencesPath = join(root, "preferences.json");
 
 	try {
@@ -54,8 +53,7 @@ test("writeLauncherPreferences persists explicit false value", () => {
 });
 
 test("readLauncherPreferences rejects invalid json", () => {
-	mkdirSync("/tmp/pi", { recursive: true });
-	const root = mkdtempSync("/tmp/pi/pi-fenced-preferences-invalid-");
+	const root = createPiTempRoot("pi-fenced-preferences-invalid-");
 	const preferencesPath = join(root, "preferences.json");
 
 	try {

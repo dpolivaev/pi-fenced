@@ -3,14 +3,15 @@ import { createHash } from "node:crypto";
 import {
 	existsSync,
 	mkdirSync,
-	mkdtempSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { createPiTempRoot, piTmpPath, sharedRuntimePath } from "./tmp-paths.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import {
 	buildGlobalRequestEnvelope,
 	composeInvalidConfigureFenceFeedback,
@@ -21,6 +22,24 @@ import {
 	writeRequestArtifacts,
 } from "../index.ts";
 import { PI_FENCED_ACTIVE_LAUNCH_STATE_PATH_ENV } from "../launcher/active-launch-state.ts";
+
+const TEST_AGENT_DIR = piTmpPath("agent");
+const TEST_AGENT_UNDER_TEST_DIR = piTmpPath("agent-under-test");
+const TEST_TRAVEL_PRESET_PATH = join(TEST_AGENT_DIR, "fence", "presets", "travel.json");
+const TEST_DEFAULT_PRESET_PATH = join(
+	TEST_AGENT_DIR,
+	"fence",
+	"presets",
+	"default-configuration.json",
+);
+const TEST_UNDER_TEST_DEFAULT_PRESET_PATH = join(
+	TEST_AGENT_UNDER_TEST_DIR,
+	"fence",
+	"presets",
+	"default-configuration.json",
+);
+const TEST_CURRENT_SESSION_PATH = piTmpPath("sessions", "current.jsonl");
+const TEST_OLD_SESSION_PATH = piTmpPath("sessions", "old.jsonl");
 
 interface RegisteredCommand {
 	description?: string;
@@ -131,7 +150,7 @@ test("registerPiFencedExtension managed mode registers commands", async () => {
 });
 
 test("registerPiFencedExtension shows fenced non-default preset in status", async () => {
-	const runtimeRoot = mkdtempSync("/tmp/pi-fenced-status-preset-");
+	const runtimeRoot = createPiTempRoot("pi-fenced-status-preset-");
 	const statePath = join(runtimeRoot, "runtime", "active-launch.test.json");
 	mkdirSync(dirname(statePath), { recursive: true });
 
@@ -139,7 +158,7 @@ test("registerPiFencedExtension shows fenced non-default preset in status", asyn
 		writeFileSync(
 			statePath,
 			JSON.stringify({
-				activeGlobalPresetPath: "/tmp/pi/agent/fence/presets/travel.json",
+				activeGlobalPresetPath: TEST_TRAVEL_PRESET_PATH,
 				updatedAt: "2026-05-14T00:00:00.000Z",
 			}),
 			"utf-8",
@@ -169,13 +188,13 @@ test("registerPiFencedExtension shows fenced non-default preset in status", asyn
 });
 
 test("registerPiFencedExtension shows yolo status when fence is disabled", async () => {
-	const runtimeRoot = mkdtempSync("/tmp/pi-fenced-status-yolo-");
+	const runtimeRoot = createPiTempRoot("pi-fenced-status-yolo-");
 	const statePath = join(runtimeRoot, "runtime", "active-launch.test.json");
 	mkdirSync(dirname(statePath), { recursive: true });
 	writeFileSync(
 		statePath,
 		JSON.stringify({
-			activeGlobalPresetPath: "/tmp/pi/agent/fence/presets/travel.json",
+			activeGlobalPresetPath: TEST_TRAVEL_PRESET_PATH,
 			updatedAt: "2026-05-14T00:00:00.000Z",
 		}),
 		"utf-8",
@@ -204,7 +223,7 @@ test("registerPiFencedExtension shows yolo status when fence is disabled", async
 });
 
 test("session_start tracks active session file while preserving active preset path", async () => {
-	const runtimeRoot = mkdtempSync("/tmp/pi-fenced-session-state-");
+	const runtimeRoot = createPiTempRoot("pi-fenced-session-state-");
 	const statePath = join(runtimeRoot, "runtime", "active-launch.test.json");
 
 	try {
@@ -212,7 +231,7 @@ test("session_start tracks active session file while preserving active preset pa
 		writeFileSync(
 			statePath,
 			JSON.stringify({
-				activeGlobalPresetPath: "/tmp/pi/agent/fence/presets/default-configuration.json",
+				activeGlobalPresetPath: TEST_DEFAULT_PRESET_PATH,
 				updatedAt: "2026-04-26T00:00:00.000Z",
 			}),
 			"utf-8",
@@ -230,7 +249,7 @@ test("session_start tracks active session file while preserving active preset pa
 			{ type: "session_start", reason: "startup" },
 			{
 				sessionManager: {
-					getSessionFile: () => "/tmp/pi/sessions/current.jsonl",
+					getSessionFile: () => TEST_CURRENT_SESSION_PATH,
 				},
 				ui: {
 					setStatus: () => {},
@@ -241,17 +260,14 @@ test("session_start tracks active session file while preserving active preset pa
 
 		assert.equal(existsSync(statePath), true);
 		const tracked = JSON.parse(readFileSync(statePath, "utf-8"));
-		assert.equal(tracked.sessionFile, "/tmp/pi/sessions/current.jsonl");
-		assert.equal(
-			tracked.activeGlobalPresetPath,
-			"/tmp/pi/agent/fence/presets/default-configuration.json",
-		);
+		assert.equal(tracked.sessionFile, TEST_CURRENT_SESSION_PATH);
+		assert.equal(tracked.activeGlobalPresetPath, TEST_DEFAULT_PRESET_PATH);
 
 		writeFileSync(
 			statePath,
 			JSON.stringify({
-				sessionFile: "/tmp/pi/sessions/old.jsonl",
-				activeGlobalPresetPath: "/tmp/pi/agent/fence/presets/default-configuration.json",
+				sessionFile: TEST_OLD_SESSION_PATH,
+				activeGlobalPresetPath: TEST_DEFAULT_PRESET_PATH,
 				updatedAt: "2026-04-26T00:00:00.000Z",
 			}),
 			"utf-8",
@@ -273,17 +289,14 @@ test("session_start tracks active session file while preserving active preset pa
 		assert.equal(existsSync(statePath), true);
 		const cleared = JSON.parse(readFileSync(statePath, "utf-8"));
 		assert.equal(cleared.sessionFile, undefined);
-		assert.equal(
-			cleared.activeGlobalPresetPath,
-			"/tmp/pi/agent/fence/presets/default-configuration.json",
-		);
+		assert.equal(cleared.activeGlobalPresetPath, TEST_DEFAULT_PRESET_PATH);
 	} finally {
 		rmSync(runtimeRoot, { recursive: true, force: true });
 	}
 });
 
 test("resolveGlobalConfigTargetPath reads active preset path from launcher state", () => {
-	const runtimeRoot = mkdtempSync("/tmp/pi-fenced-active-target-");
+	const runtimeRoot = createPiTempRoot("pi-fenced-active-target-");
 	const statePath = join(runtimeRoot, "runtime", "active-launch.test.json");
 	mkdirSync(dirname(statePath), { recursive: true });
 
@@ -291,7 +304,7 @@ test("resolveGlobalConfigTargetPath reads active preset path from launcher state
 		writeFileSync(
 			statePath,
 			JSON.stringify({
-				activeGlobalPresetPath: "/tmp/pi/agent/fence/presets/default-configuration.json",
+				activeGlobalPresetPath: TEST_DEFAULT_PRESET_PATH,
 				updatedAt: "2026-05-14T00:00:00.000Z",
 			}),
 			"utf-8",
@@ -301,7 +314,7 @@ test("resolveGlobalConfigTargetPath reads active preset path from launcher state
 			resolveGlobalConfigTargetPath({
 				[PI_FENCED_ACTIVE_LAUNCH_STATE_PATH_ENV]: statePath,
 			}),
-			"/tmp/pi/agent/fence/presets/default-configuration.json",
+			TEST_DEFAULT_PRESET_PATH,
 		);
 	} finally {
 		rmSync(runtimeRoot, { recursive: true, force: true });
@@ -312,7 +325,7 @@ test("configure-fence command requires inline request text", async () => {
 	const harness = createFakeApiHarness();
 	registerPiFencedExtension(harness.api, {
 		PI_FENCED_LAUNCHER: "1",
-		PI_CODING_AGENT_DIR: "/tmp/pi/agent-under-test",
+		PI_CODING_AGENT_DIR: TEST_AGENT_UNDER_TEST_DIR,
 	});
 
 	const command = harness.commands.get("configure-fence");
@@ -343,8 +356,8 @@ test("buildGlobalRequestEnvelope builds replace-only global request with base ha
 	const existingContent = '{"network":{"allow":["localhost"]}}\n';
 	const envelope = buildGlobalRequestEnvelope({
 		requestId: "request-123",
-		targetPath: "/tmp/pi/agent/fence/presets/default-configuration.json",
-		proposalPath: "/tmp/pi-fenced/proposals/request-123.json",
+		targetPath: TEST_DEFAULT_PRESET_PATH,
+		proposalPath: sharedRuntimePath("proposals", "request-123.json"),
 		existingContent,
 		summary: "Allow localhost",
 		createdAt: "2026-04-22T00:00:00.000Z",
@@ -359,11 +372,11 @@ test("buildGlobalRequestEnvelope builds replace-only global request with base ha
 });
 
 test("writeRequestArtifacts persists request/proposal pair", () => {
-	const proposalPath = "/tmp/pi-fenced/proposals/req-1.json";
-	const requestPath = "/tmp/pi-fenced/control/request-req-1.json";
+	const proposalPath = sharedRuntimePath("proposals", "req-1.json");
+	const requestPath = sharedRuntimePath("control", "request-req-1.json");
 	const requestEnvelope = buildGlobalRequestEnvelope({
 		requestId: "req-1",
-		targetPath: "/tmp/pi/agent/fence/presets/default-configuration.json",
+		targetPath: TEST_DEFAULT_PRESET_PATH,
 		proposalPath,
 		existingContent: "{}\n",
 		summary: "Allow localhost",
@@ -405,11 +418,11 @@ test("writeRequestArtifacts persists request/proposal pair", () => {
 });
 
 test("writeRequestArtifacts cleans partial files when request write fails", () => {
-	const proposalPath = "/tmp/pi-fenced/proposals/req-2.json";
-	const requestPath = "/tmp/pi-fenced/control/request-req-2.json";
+	const proposalPath = sharedRuntimePath("proposals", "req-2.json");
+	const requestPath = sharedRuntimePath("control", "request-req-2.json");
 	const requestEnvelope = buildGlobalRequestEnvelope({
 		requestId: "req-2",
-		targetPath: "/tmp/pi/agent/fence/presets/default-configuration.json",
+		targetPath: TEST_DEFAULT_PRESET_PATH,
 		proposalPath,
 		existingContent: "{}\n",
 		summary: "Deny github.com",
@@ -460,13 +473,13 @@ test("composeInvalidConfigureFenceFeedback explains non-actionable requests", ()
 });
 
 test("show-fence-config command executes fence and shows combined output", async () => {
-	const runtimeRoot = mkdtempSync("/tmp/pi-fenced-active-preset-");
+	const runtimeRoot = createPiTempRoot("pi-fenced-active-preset-");
 	const statePath = join(runtimeRoot, "runtime", "active-launch.test.json");
 	mkdirSync(dirname(statePath), { recursive: true });
 	writeFileSync(
 		statePath,
 		JSON.stringify({
-			activeGlobalPresetPath: "/tmp/pi/agent-under-test/fence/presets/default-configuration.json",
+			activeGlobalPresetPath: TEST_UNDER_TEST_DEFAULT_PRESET_PATH,
 			updatedAt: "2026-05-14T00:00:00.000Z",
 		}),
 		"utf-8",
@@ -526,7 +539,7 @@ test("show-fence-config command executes fence and shows combined output", async
 					"config",
 					"show",
 					"--settings",
-					"/tmp/pi/agent-under-test/fence/presets/default-configuration.json",
+					TEST_UNDER_TEST_DEFAULT_PRESET_PATH,
 				],
 			},
 		]);
@@ -536,6 +549,79 @@ test("show-fence-config command executes fence and shows combined output", async
 		assert.ok(customRenders[0].includes("chain: @base -> code"));
 		assert.ok(customRenders[0].includes('{"network":{"allow":["localhost"]}}'));
 		assert.equal(notifications.length, 0);
+	} finally {
+		rmSync(runtimeRoot, { recursive: true, force: true });
+	}
+});
+
+test("show-fence-config truncates long rendered lines to terminal width", async () => {
+	const runtimeRoot = createPiTempRoot("pi-fenced-active-preset-");
+	const statePath = join(runtimeRoot, "runtime", "active-launch.test.json");
+	mkdirSync(dirname(statePath), { recursive: true });
+	writeFileSync(
+		statePath,
+		JSON.stringify({
+			activeGlobalPresetPath: TEST_UNDER_TEST_DEFAULT_PRESET_PATH,
+			updatedAt: "2026-05-14T00:00:00.000Z",
+		}),
+		"utf-8",
+	);
+
+	try {
+		const harness = createFakeApiHarness({
+			execResult: {
+				stderr:
+					"Error: failed to resolve extends: failed to load @base config \"/Users/Meetup/.config/fence/fence.json\": failed to read config file: open /Users/Meetup/.config/fence/fence.json: operation not permitted\n",
+				stdout: "",
+				code: 1,
+				killed: false,
+			},
+		});
+
+		registerPiFencedExtension(harness.api, {
+			PI_FENCED_LAUNCHER: "1",
+			[PI_FENCED_ACTIVE_LAUNCH_STATE_PATH_ENV]: statePath,
+		});
+
+		const command = harness.commands.get("show-fence-config");
+		assert.ok(command, "show-fence-config command should be registered");
+
+		let renderedLines: string[] | undefined;
+
+		await command!.handler("", {
+			cwd: "/workspace/project",
+			signal: undefined,
+			ui: {
+				custom: async (factory: any) => {
+					const component = await factory(
+						{
+							terminal: { rows: 18 },
+							requestRender: () => {},
+						},
+						{
+							fg: (_color: string, text: string) => text,
+							bold: (text: string) => text,
+						},
+						{
+							matches: () => false,
+						},
+						() => {},
+					);
+					renderedLines = component.render(80);
+					return undefined;
+				},
+				notify: () => {},
+			},
+		});
+
+		assert.ok(renderedLines);
+		for (const line of renderedLines) {
+			assert.ok(
+				visibleWidth(line) <= 80,
+				`rendered line exceeds width 80: ${visibleWidth(line)}`,
+			);
+		}
+		assert.ok(renderedLines.some((line) => line.startsWith("Error: failed to resolve extends:")));
 	} finally {
 		rmSync(runtimeRoot, { recursive: true, force: true });
 	}

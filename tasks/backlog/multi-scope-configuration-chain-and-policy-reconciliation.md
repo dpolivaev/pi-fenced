@@ -181,7 +181,7 @@ Launcher -> Global : launch with global\nor locked-global only
     - session is included when
       `<workspaceRoot>/.pi/fence/session.json` exists after the
       cleanup/preservation rule above.
-  - Launcher writes runtime chain files under `/tmp/pi-fenced/runtime`
+  - Launcher writes runtime chain files under `/tmp/pi-fenced-<uid>/runtime`
     so Fence performs the final merge:
     - workspace runtime file = workspace overlay body with injected
       `extends: <global-config-path>`,
@@ -226,7 +226,7 @@ participant "LLM" as LLM
 database "global.json" as Global
 database "workspace .pi config" as Workspace
 database "workspace session.json" as Session
-database "/tmp/pi-fenced/runtime" as Runtime
+database "/tmp/pi-fenced-<uid>/runtime" as Runtime
 participant "Applier" as Apply
 participant "Launcher" as Launcher
 

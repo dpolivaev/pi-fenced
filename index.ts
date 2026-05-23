@@ -17,6 +17,7 @@ import {
 	type UserMessage,
 } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { truncateToWidth } from "@earendil-works/pi-tui";
 import {
 	applyExactEdits,
 	buildEditProposalPreview,
@@ -476,7 +477,7 @@ async function showReadOnlyFenceConfigOutput(
 		};
 
 		return {
-			render: (_width: number): string[] => {
+			render: (width: number): string[] => {
 				clampFirstVisibleLine();
 				const viewportLineCount = getViewportLineCount();
 				const visibleLines = lines.slice(
@@ -488,17 +489,20 @@ async function showReadOnlyFenceConfigOutput(
 					lines.length === 0
 						? 0
 						: Math.min(firstVisibleLine + viewportLineCount, lines.length);
+				const fitToWidth = (line: string): string => truncateToWidth(line, width);
 
 				return [
-					theme.fg("accent", theme.bold(`${title} (read-only)`)),
-					theme.fg(
-						"warning",
-						"READ-ONLY: edits here are ignored. Use /configure-fence to change configuration.",
+					fitToWidth(theme.fg("accent", theme.bold(`${title} (read-only)`))),
+					fitToWidth(
+						theme.fg(
+							"warning",
+							"READ-ONLY: edits here are ignored. Use /configure-fence to change configuration.",
+						),
 					),
-					theme.fg("dim", `Lines ${startLine}-${endLine} of ${lines.length}`),
-					...visibleLines,
+					fitToWidth(theme.fg("dim", `Lines ${startLine}-${endLine} of ${lines.length}`)),
+					...visibleLines.map(fitToWidth),
 					"",
-					theme.fg("dim", "Esc/Enter close · ↑/↓ scroll · PgUp/PgDn · Home/End"),
+					fitToWidth(theme.fg("dim", "Esc/Enter close · ↑/↓ scroll · PgUp/PgDn · Home/End")),
 				];
 			},
 			invalidate: () => {},

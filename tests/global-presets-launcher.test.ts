@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { createPiTempRoot } from "./tmp-paths.ts";
 import { parseLauncherArguments } from "../launcher/cli-options.ts";
 import {
 	listGlobalPresetNames,
@@ -106,8 +107,7 @@ test("main --help propagates pi help failure exit code", async () => {
 });
 
 test("listGlobalPresetNames reads preset files from presets directory", () => {
-	mkdirSync("/tmp/pi", { recursive: true });
-	const rootDir = mkdtempSync("/tmp/pi/pi-fenced-preset-list-");
+	const rootDir = createPiTempRoot("pi-fenced-preset-list-");
 	const fenceDirectoryPath = join(rootDir, "fence");
 	const presetsDirectoryPath = join(fenceDirectoryPath, "presets");
 	mkdirSync(presetsDirectoryPath, { recursive: true });
@@ -127,8 +127,7 @@ test("listGlobalPresetNames reads preset files from presets directory", () => {
 });
 
 test("main preset use updates persistent selection metadata", async () => {
-	mkdirSync("/tmp/pi", { recursive: true });
-	const rootDir = mkdtempSync("/tmp/pi/pi-fenced-preset-main-use-");
+	const rootDir = createPiTempRoot("pi-fenced-preset-main-use-");
 	const homeDir = join(rootDir, "home");
 	const agentDir = join(rootDir, "agent");
 	mkdirSync(homeDir, { recursive: true });
@@ -172,8 +171,7 @@ test("main preset use updates persistent selection metadata", async () => {
 });
 
 test("main preset list marks the currently selected preset", async () => {
-	mkdirSync("/tmp/pi", { recursive: true });
-	const rootDir = mkdtempSync("/tmp/pi/pi-fenced-preset-main-list-");
+	const rootDir = createPiTempRoot("pi-fenced-preset-main-list-");
 	const homeDir = join(rootDir, "home");
 	const agentDir = join(rootDir, "agent");
 	mkdirSync(homeDir, { recursive: true });

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { createPiTempRoot, sharedRuntimePath } from "./tmp-paths.ts";
 import {
 	DEFAULT_PRESET_BOOTSTRAP_CONTENT,
 	FENCE_BASE_BOOTSTRAP_CONTENT,
@@ -18,6 +19,11 @@ import {
 	resolveFencePaths,
 } from "../launcher/path-resolution.ts";
 import { buildLaunchSpec } from "../launcher/run-under-fence.ts";
+
+const TEST_LOCKED_SETTINGS_PATH = sharedRuntimePath(
+	"runtime",
+	"launcher-locked-settings.json",
+);
 
 test("parseLauncherArguments keeps unknown args as pi args", () => {
 	const parsed = parseLauncherArguments(["--model", "provider/model", "hello"]);
@@ -283,7 +289,7 @@ test("runPiFenced uses locked runtime settings in fenced mode by default", () =>
 			writeLockedSettingsFile: () => {
 				events.push("lock");
 				return {
-					settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+					settingsPath: TEST_LOCKED_SETTINGS_PATH,
 					protectedWritePaths: [],
 				};
 			},
@@ -306,13 +312,13 @@ test("runPiFenced uses locked runtime settings in fenced mode by default", () =>
 		"bootstrap",
 		"prepare-macos-fence-tmpdir",
 		"lock",
-		"validate:/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+		`validate:${TEST_LOCKED_SETTINGS_PATH}`,
 	]);
 	assert.equal(buildInputs.length, 1);
 	assert.deepEqual(buildInputs[0], {
 		withoutFence: false,
 		fenceMonitor: true,
-		configPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+		configPath: TEST_LOCKED_SETTINGS_PATH,
 		piArgs: ["--model", "provider/model"],
 		baseEnv: { PATH: "/bin" },
 	});
@@ -340,7 +346,7 @@ test("runPiFenced skips macOS fence tmp preparation outside fenced macOS launche
 				};
 			},
 			writeLockedSettingsFile: () => ({
-				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				settingsPath: TEST_LOCKED_SETTINGS_PATH,
 				protectedWritePaths: [],
 			}),
 			validateFenceConfig: () => {},
@@ -368,7 +374,7 @@ test("runPiFenced skips macOS fence tmp preparation outside fenced macOS launche
 				};
 			},
 			writeLockedSettingsFile: () => ({
-				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				settingsPath: TEST_LOCKED_SETTINGS_PATH,
 				protectedWritePaths: [],
 			}),
 			validateFenceConfig: () => {},
@@ -403,7 +409,7 @@ test("runPiFenced warns when macOS fence tmp directory cannot be adjusted", () =
 				warningMessage: "/tmp/fence is owned by uid 777 with mode 700; launcher cannot adjust it for current uid 501.",
 			}),
 			writeLockedSettingsFile: () => ({
-				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				settingsPath: TEST_LOCKED_SETTINGS_PATH,
 				protectedWritePaths: [],
 			}),
 			validateFenceConfig: () => {},
@@ -419,8 +425,7 @@ test("runPiFenced warns when macOS fence tmp directory cannot be adjusted", () =
 });
 
 test("runPiFenced removes generated locked settings file on exit", () => {
-	mkdirSync("/tmp/pi", { recursive: true });
-	const runtimeRoot = mkdtempSync("/tmp/pi/pi-fenced-launcher-cleanup-");
+	const runtimeRoot = createPiTempRoot("pi-fenced-launcher-cleanup-");
 	const settingsPath = join(runtimeRoot, "runtime", "launcher-locked-settings.test.json");
 
 	try {
@@ -485,7 +490,7 @@ test("runPiFenced skips locked settings when unlock flag is enabled", () => {
 			writeLockedSettingsFile: () => {
 				lockCalls += 1;
 				return {
-					settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+					settingsPath: TEST_LOCKED_SETTINGS_PATH,
 					protectedWritePaths: [],
 				};
 			},
@@ -541,7 +546,7 @@ test("runPiFenced uses runtime overlay when persistent macOS pasteboard access i
 					enableMacosPasteboard: input.enableMacosPasteboard,
 				});
 				return {
-					settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+					settingsPath: TEST_LOCKED_SETTINGS_PATH,
 					protectedWritePaths: [],
 				};
 			},
@@ -567,7 +572,7 @@ test("runPiFenced uses runtime overlay when persistent macOS pasteboard access i
 			enableMacosPasteboard: true,
 		},
 	]);
-	assert.deepEqual(validateCalls, ["/tmp/pi-fenced/runtime/launcher-locked-settings.json"]);
+	assert.deepEqual(validateCalls, [TEST_LOCKED_SETTINGS_PATH]);
 	assert.match(warnings.join("\n"), /SELF-MODIFY UNLOCKED/);
 	assert.match(
 		warnings.join("\n"),
@@ -590,7 +595,7 @@ test("runPiFenced refuses --without-fence unless unlock flag is provided", () =>
 					writeLauncherPreferences: () => {},
 					getPlatform: () => "darwin",
 					writeLockedSettingsFile: () => ({
-						settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+						settingsPath: TEST_LOCKED_SETTINGS_PATH,
 						protectedWritePaths: [],
 					}),
 					validateFenceConfig: () => {},
@@ -627,7 +632,7 @@ test("runPiFenced allows --without-fence when unlock flag is provided", () => {
 				permissionsAdjusted: false,
 			}),
 			writeLockedSettingsFile: () => ({
-				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				settingsPath: TEST_LOCKED_SETTINGS_PATH,
 				protectedWritePaths: [],
 			}),
 			validateFenceConfig: () => {

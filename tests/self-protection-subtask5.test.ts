@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { createPiTempRoot, piTmpPath } from "./tmp-paths.ts";
 import {
 	buildLockedSettingsContent,
 	computeProtectedWritePaths,
@@ -60,9 +61,10 @@ test("writeLockedSettingsFile writes per-run launcher-locked settings file", () 
 	const writes: Array<{ path: string; content: string }> = [];
 	const mkdirs: string[] = [];
 
+	const runtimeRoot = piTmpPath("runtime-root");
 	const result = writeLockedSettingsFile(
 		{
-			runtimeRoot: "/tmp/pi/runtime-root",
+			runtimeRoot,
 			runId: "pid-1234",
 			activePresetPath: "/Users/test/.pi/agent/fence/presets/default-configuration.json",
 			projectRoot: "/workspace/pi-fenced",
@@ -79,17 +81,16 @@ test("writeLockedSettingsFile writes per-run launcher-locked settings file", () 
 		},
 	);
 
-	assert.equal(
-		result.settingsPath,
-		"/tmp/pi/runtime-root/runtime/launcher-locked-settings.pid-1234.json",
+	const expectedSettingsPath = join(
+		runtimeRoot,
+		"runtime",
+		"launcher-locked-settings.pid-1234.json",
 	);
+	assert.equal(result.settingsPath, expectedSettingsPath);
 	assert.equal(mkdirs.length, 1);
-	assert.equal(mkdirs[0], "/tmp/pi/runtime-root/runtime");
+	assert.equal(mkdirs[0], join(runtimeRoot, "runtime"));
 	assert.equal(writes.length, 1);
-	assert.equal(
-		writes[0].path,
-		"/tmp/pi/runtime-root/runtime/launcher-locked-settings.pid-1234.json",
-	);
+	assert.equal(writes[0].path, expectedSettingsPath);
 
 	const parsed = JSON.parse(writes[0].content) as {
 		extends: string;
@@ -109,8 +110,7 @@ test("writeLockedSettingsFile writes per-run launcher-locked settings file", () 
 });
 
 test("pruneStaleLockedSettingsFiles removes stale dead-run files only", () => {
-	mkdirSync("/tmp/pi", { recursive: true });
-	const runtimeRoot = mkdtempSync("/tmp/pi/pi-fenced-lock-cleanup-");
+	const runtimeRoot = createPiTempRoot("pi-fenced-lock-cleanup-");
 	const runtimeDir = join(runtimeRoot, "runtime");
 	mkdirSync(runtimeDir, { recursive: true });
 

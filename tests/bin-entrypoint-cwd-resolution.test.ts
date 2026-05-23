@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { createPiTempRoot } from "./tmp-paths.ts";
 
 test("bin/pi-fenced.js resolves tsx loader when launched from external cwd", () => {
-	mkdirSync("/tmp/pi", { recursive: true });
-	const tempRoot = mkdtempSync("/tmp/pi/pi-fenced-bin-cwd-");
+	const tempRoot = createPiTempRoot("pi-fenced-bin-cwd-");
 	const fakeHomeDir = join(tempRoot, "home");
 	const externalCwd = join(tempRoot, "external-cwd");
 	const binPath = resolve(
@@ -43,8 +43,7 @@ test("bin/pi-fenced.js resolves tsx loader when launched from external cwd", () 
 });
 
 test("bin/pi-fenced.js --help prints launcher help and then pi help", () => {
-	mkdirSync("/tmp/pi", { recursive: true });
-	const tempRoot = mkdtempSync("/tmp/pi/pi-fenced-bin-help-");
+	const tempRoot = createPiTempRoot("pi-fenced-bin-help-");
 	const fakeHomeDir = join(tempRoot, "home");
 	const externalCwd = join(tempRoot, "external-cwd");
 	const stubBinDir = join(tempRoot, "bin");
