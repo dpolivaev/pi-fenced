@@ -71,80 +71,71 @@ apply flow, and restarts PI when needed.
 
 ## Installation
 
-Three supported installation paths are documented below.
+We need `pi-fenced` on your PATH so it can be launched from the shell.
+With `pi install`, that requires calling `npm link`, which creates a
+global symlink for this package's `pi-fenced` executable. `pi install`
+registers the package in PI, but does not create that shell command.
 
-### Install from npm (published package)
+### Install from npm
 
-Recommended one-command global install:
-
-```bash
-pi install npm:pi-fenced@<version>
-```
-
-This global install does both:
-
-- makes `pi-fenced` available in your PATH (via npm global install)
-- registers the package in PI settings so the extension loads
-
-Project-local package registration (for `.pi/settings.json`):
-
-```bash
-pi install -l npm:pi-fenced@<version>
-```
+Not available yet. No npm package is published yet.
 
 ### Install from GitHub
 
-Install directly from this repository:
+Global install + `pi-fenced` on PATH:
 
 ```bash
 pi install git:github.com/dpolivaev/pi-fenced
+cd ~/.pi/agent/git/github.com/dpolivaev/pi-fenced
+npm link
 ```
 
-Project-local package registration from GitHub:
+Project-local registration + `pi-fenced` on PATH:
 
 ```bash
 pi install -l git:github.com/dpolivaev/pi-fenced
+cd <project>/.pi/git/github.com/dpolivaev/pi-fenced
+npm link
 ```
 
 Optional: pin to a tag or commit by appending `@<ref>`.
 
-Note:
-
-- GitHub install registers the package for PI, but does **not** add
-  `pi-fenced` to your shell PATH.
-- Pi clones git packages into managed directories:
-  - global install: `~/.pi/agent/git/github.com/dpolivaev/pi-fenced`
-  - project install (`-l`):
-    `<project>/.pi/git/github.com/dpolivaev/pi-fenced`
-- To expose `pi-fenced` on PATH after GitHub install, run `npm link`
-  from that installed package directory.
-
 ### Install from local checkout (development)
 
-From repository root:
+From the repository root:
 
 ```bash
 npm install
-npm link
 pi install .
+npm link
 ```
 
-What each command does:
-
-- `npm link` exposes `pi-fenced` in PATH via symlink
-- `pi install .` registers the current directory as a PI package
-
-Project-local package registration from local checkout:
+Project-local registration from the same checkout:
 
 ```bash
+npm install
 pi install -l .
+npm link
 ```
 
 ### Verify installation
 
 ```bash
 pi list
+```
+
+Then verify the launcher in one of these ways:
+
+- if `pi-fenced` is on your PATH:
+
+```bash
 pi-fenced --help
+```
+
+- otherwise, from the package root:
+
+```bash
+node ./launcher/pi-fenced.ts --help
 ```
 
 `pi-fenced --help` prints pi-fenced launcher help first, then the
@@ -230,8 +221,8 @@ If OpenAI authentication or token retrieval is blocked in fenced mode, add one o
 ### Launcher modes
 
 Examples below assume `pi-fenced` is available on your PATH.
-If it is not, run `node launcher/pi-fenced.ts` with the same
-arguments.
+If it is not, `cd` to the package root and run
+`node ./launcher/pi-fenced.ts` with the same arguments instead.
 
 Default (fenced, self-protected):
 
