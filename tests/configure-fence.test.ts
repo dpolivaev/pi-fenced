@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { validateToolArguments, type ToolCall } from "@mariozechner/pi-ai";
+import { validateToolArguments, type ToolCall } from "@earendil-works/pi-ai";
 import {
 	applyExactEdits,
 	buildEditProposalPreview,

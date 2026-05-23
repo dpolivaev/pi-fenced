@@ -1,5 +1,5 @@
 import { resolve } from "node:path";
-import type { Tool } from "@mariozechner/pi-ai";
+import type { Tool } from "@earendil-works/pi-ai";
 
 export type FenceConfigScope = "session" | "workspace" | "global";
 export type LlmScopeDecision = FenceConfigScope | "unknown";
