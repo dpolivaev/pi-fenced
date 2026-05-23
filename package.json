@@ -1,5 +1,5 @@
 {
-  "name": "pi-fenced",
+  "name": "@dpolivaev/pi-fenced",
   "description": "PI coding agent extension and launcher for running PI in a Fence sandbox and configuring Fence policy out of process.",
   "keywords": [
     "pi-package"

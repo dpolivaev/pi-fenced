@@ -79,6 +79,8 @@ registers the package in PI, but does not create that shell command.
 ### Install from npm
 
 Not available yet. No npm package is published yet.
+When it is published, the package name will be
+`npm:@dpolivaev/pi-fenced@<version>`.
 
 ### Install from GitHub
 
