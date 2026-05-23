@@ -8,9 +8,10 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolvePiFencedRoot } from "../runtime-root.ts";
 import type { ResolvedFencePaths } from "./path-resolution.ts";
 
-const DEFAULT_RUNTIME_ROOT = "/tmp/pi-fenced";
+const DEFAULT_RUNTIME_ROOT = resolvePiFencedRoot();
 const LOCKED_SETTINGS_FILE_PREFIX = "launcher-locked-settings";
 const LOCKED_SETTINGS_FILE_SUFFIX = ".json";
 const DEFAULT_STALE_LOCK_MAX_AGE_MS = 24 * 60 * 60 * 1000;

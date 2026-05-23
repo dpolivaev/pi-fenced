@@ -272,6 +272,14 @@ test("runPiFenced uses locked runtime settings in fenced mode by default", () =>
 			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
+			prepareMacosFenceTmpDir: () => {
+				events.push("prepare-macos-fence-tmpdir");
+				return {
+					path: "/tmp/fence",
+					created: false,
+					permissionsAdjusted: false,
+				};
+			},
 			writeLockedSettingsFile: () => {
 				events.push("lock");
 				return {
@@ -296,6 +304,7 @@ test("runPiFenced uses locked runtime settings in fenced mode by default", () =>
 	assert.deepEqual(warnings, []);
 	assert.deepEqual(events, [
 		"bootstrap",
+		"prepare-macos-fence-tmpdir",
 		"lock",
 		"validate:/tmp/pi-fenced/runtime/launcher-locked-settings.json",
 	]);
@@ -307,6 +316,106 @@ test("runPiFenced uses locked runtime settings in fenced mode by default", () =>
 		piArgs: ["--model", "provider/model"],
 		baseEnv: { PATH: "/bin" },
 	});
+});
+
+test("runPiFenced skips macOS fence tmp preparation outside fenced macOS launches", () => {
+	let prepareCalls = 0;
+
+	const linuxExitCode = runPiFenced({
+		argv: ["--", "hello"],
+		env: { PATH: "/bin" },
+		dependencies: {
+			resolveFencePaths: () => createGlobalPaths(),
+			ensureBootstrapConfigs: () => {},
+			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+			writeLauncherPreferences: () => {},
+			getPlatform: () => "linux",
+			prepareMacosFenceTmpDir: () => {
+				prepareCalls += 1;
+				return {
+					path: "/tmp/fence",
+					created: false,
+					permissionsAdjusted: false,
+				};
+			},
+			writeLockedSettingsFile: () => ({
+				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				protectedWritePaths: [],
+			}),
+			validateFenceConfig: () => {},
+			buildLaunchSpec: () => ({ command: "fence", args: [], env: {} }),
+			runLaunchSpec: () => ({ exitCode: 0 }),
+		},
+	});
+
+	const withoutFenceExitCode = runPiFenced({
+		argv: ["--without-fence", "--allow-self-modify", "--", "hello"],
+		env: { PATH: "/bin" },
+		dependencies: {
+			resolveFencePaths: () => createGlobalPaths(),
+			ensureBootstrapConfigs: () => {},
+			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+			writeLauncherPreferences: () => {},
+			getPlatform: () => "darwin",
+			prepareMacosFenceTmpDir: () => {
+				prepareCalls += 1;
+				return {
+					path: "/tmp/fence",
+					created: false,
+					permissionsAdjusted: false,
+				};
+			},
+			writeLockedSettingsFile: () => ({
+				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				protectedWritePaths: [],
+			}),
+			validateFenceConfig: () => {},
+			buildLaunchSpec: () => ({ command: "pi", args: [], env: {} }),
+			runLaunchSpec: () => ({ exitCode: 0 }),
+		},
+	});
+
+	assert.equal(linuxExitCode, 0);
+	assert.equal(withoutFenceExitCode, 0);
+	assert.equal(prepareCalls, 0);
+});
+
+test("runPiFenced warns when macOS fence tmp directory cannot be adjusted", () => {
+	const warnings: string[] = [];
+
+	const exitCode = runPiFenced({
+		argv: ["--", "hello"],
+		env: { PATH: "/bin" },
+		dependencies: {
+			warn: (message) => warnings.push(message),
+			resolveFencePaths: () => createGlobalPaths(),
+			ensureBootstrapConfigs: () => {},
+			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+			writeLauncherPreferences: () => {},
+			getPlatform: () => "darwin",
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+				warningMessage: "/tmp/fence is owned by uid 777 with mode 700; launcher cannot adjust it for current uid 501.",
+			}),
+			writeLockedSettingsFile: () => ({
+				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
+				protectedWritePaths: [],
+			}),
+			validateFenceConfig: () => {},
+			buildLaunchSpec: () => ({ command: "fence", args: [], env: {} }),
+			runLaunchSpec: () => ({ exitCode: 0 }),
+		},
+	});
+
+	assert.equal(exitCode, 0);
+	assert.deepEqual(warnings, [
+		"/tmp/fence is owned by uid 777 with mode 700; launcher cannot adjust it for current uid 501.",
+	]);
 });
 
 test("runPiFenced removes generated locked settings file on exit", () => {
@@ -326,6 +435,11 @@ test("runPiFenced removes generated locked settings file on exit", () => {
 				readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
 				writeLauncherPreferences: () => {},
 				getPlatform: () => "darwin",
+				prepareMacosFenceTmpDir: () => ({
+					path: "/tmp/fence",
+					created: false,
+					permissionsAdjusted: false,
+				}),
 				writeLockedSettingsFile: () => {
 					mkdirSync(dirname(settingsPath), { recursive: true });
 					writeFileSync(settingsPath, "{}\n", "utf-8");
@@ -363,6 +477,11 @@ test("runPiFenced skips locked settings when unlock flag is enabled", () => {
 			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
 			writeLockedSettingsFile: () => {
 				lockCalls += 1;
 				return {
@@ -410,6 +529,11 @@ test("runPiFenced uses runtime overlay when persistent macOS pasteboard access i
 				});
 			},
 			getPlatform: () => "darwin",
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
 			writeLockedSettingsFile: (input) => {
 				lockInputs.push({
 					launcherPreferencesPath: input.launcherPreferencesPath,
@@ -497,6 +621,11 @@ test("runPiFenced allows --without-fence when unlock flag is provided", () => {
 			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
 			writeLockedSettingsFile: () => ({
 				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
 				protectedWritePaths: [],

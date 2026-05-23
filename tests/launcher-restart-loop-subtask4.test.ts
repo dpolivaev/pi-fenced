@@ -84,6 +84,11 @@ test("runPiFencedWithRestartLoop returns PI exit code when no request is pending
 				bootstrapCalls += 1;
 			},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
 			writeLockedSettingsFile: () => {
 				lockCalls += 1;
 				return {
@@ -155,6 +160,11 @@ test("runPiFencedWithRestartLoop restarts after applied request", async () => {
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
 			writeLockedSettingsFile: () => ({
 				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
 				protectedWritePaths: [],
@@ -212,6 +222,11 @@ test("runPiFencedWithRestartLoop keeps original preset across automatic restart"
 			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
 			writeLockedSettingsFile: () => ({
 				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
 				protectedWritePaths: [],
@@ -260,6 +275,11 @@ test("runPiFencedWithRestartLoop resumes tracked session on restart", async () =
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
 			writeLockedSettingsFile: () => ({
 				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
 				protectedWritePaths: [],
@@ -325,6 +345,11 @@ test("runPiFencedWithRestartLoop uses persistent macOS pasteboard overlay across
 			readLauncherPreferences: () => ({ allowMacosPasteboard: true }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
 			writeLockedSettingsFile: (input) => {
 				lockInputs.push({
 					launcherPreferencesPath: input.launcherPreferencesPath,
@@ -391,6 +416,11 @@ test("runPiFencedWithRestartLoop keeps --no-session runs ephemeral across restar
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
 			writeLockedSettingsFile: () => ({
 				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
 				protectedWritePaths: [],
@@ -453,6 +483,11 @@ test("runPiFencedWithRestartLoop continues after malformed request outcome", asy
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
 			writeLockedSettingsFile: () => ({
 				settingsPath: "/tmp/pi-fenced/runtime/launcher-locked-settings.json",
 				protectedWritePaths: [],
@@ -509,6 +544,11 @@ test("runPiFencedWithRestartLoop preserves launcher mode and PI args across rest
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
 			writeLockedSettingsFile: () => {
 				lockCalls += 1;
 				return {

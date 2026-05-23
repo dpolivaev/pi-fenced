@@ -35,6 +35,7 @@ import {
 	DEFAULT_PRESET_NAME,
 	inferPresetNameFromPath,
 } from "./launcher/global-presets.ts";
+import { resolvePiFencedRoot } from "./runtime-root.ts";
 
 interface FenceConfigChangeRequest {
 	version: 1;
@@ -55,7 +56,7 @@ export interface MutationPromptInput {
 	existingContent?: string;
 }
 
-export const PI_FENCED_ROOT = "/tmp/pi-fenced";
+export const PI_FENCED_ROOT = resolvePiFencedRoot();
 const STRUCTURED_TOOL_ATTEMPTS = 3;
 const UNMANAGED_RUNTIME_WARNING =
 	"pi-fenced extension requires launcher-managed runtime. " +
@@ -639,7 +640,7 @@ export function registerPiFencedExtension(
 						`Mutation intent: ${mutation.changeMode}\n` +
 						`Effect summary: ${mutation.effectSummary}\n` +
 						`Conflict summary: ${mutation.conflictSummary}\n\n` +
-						"This will write a proposal + request under /tmp/pi-fenced " +
+						`This will write a proposal + request under ${PI_FENCED_ROOT} ` +
 						"and hand off to external apply.",
 				);
 				if (!allowChange) {

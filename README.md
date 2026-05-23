@@ -307,10 +307,14 @@ Notes:
 
 ### Runtime settings overlay and self-protection
 
-In fenced mode, launcher may generate a per-run runtime settings overlay
-under `/tmp/pi-fenced/runtime/` with a unique filename:
+`pi-fenced` uses a per-user default runtime root under `/tmp`:
 
-- `/tmp/pi-fenced/runtime/launcher-locked-settings.<run-id>.json`
+- `/tmp/pi-fenced-<uid>`
+
+In fenced mode, launcher may generate a per-run runtime settings overlay
+under that root's `runtime/` directory with a unique filename:
+
+- `/tmp/pi-fenced-<uid>/runtime/launcher-locked-settings.<run-id>.json`
 
 When default self-protection is active (that is, `--allow-self-modify`
 is not used), the overlay adds `filesystem.denyWrite` protections for:
@@ -335,13 +339,25 @@ This prevents direct in-session tampering of package control-plane code
 and active Fence config files. Normal config mutation path remains:
 `/configure-fence` -> external apply.
 
+### macOS Fence temp directory preparation
+
+On macOS fenced launches, before starting Fence, launcher performs a
+best-effort check of Fence's hardcoded `/tmp/fence` temp directory:
+
+- if `/tmp/fence` is missing, launcher creates it
+- if the current user owns it and mode is not `1777`, launcher adjusts
+  it to `1777`
+- if another user owns it, launcher does not attempt ownership changes;
+  it only warns when the existing mode is not already usable as a
+  shared sticky tmp directory
+
 ## Request/apply artifacts
 
-All control artifacts live under `/tmp/pi-fenced`:
+All control artifacts live under the same per-user root:
 
-- requests: `/tmp/pi-fenced/control/request-<id>.json`
-- proposals: `/tmp/pi-fenced/proposals/<id>.json`
-- backups: `/tmp/pi-fenced/backups/<id>/...`
+- requests: `/tmp/pi-fenced-<uid>/control/request-<id>.json`
+- proposals: `/tmp/pi-fenced-<uid>/proposals/<id>.json`
+- backups: `/tmp/pi-fenced-<uid>/backups/<id>/...`
 
 Request contract uses replace-only apply:
 
@@ -359,7 +375,8 @@ Request contract uses replace-only apply:
 - targets the active launcher-selected global preset file for the
   current PI run
 - rejects vague/non-actionable requests with guidance
-- creates proposal + request under `/tmp/pi-fenced` for actionable changes
+- creates proposal + request under the per-user runtime root for
+  actionable changes
 - asks for confirmation and optional shutdown handoff
 
 Mutation planning model for `/configure-fence`:
@@ -402,8 +419,8 @@ From PI:
 2. if request text is missing, command shows usage/help and exits
 3. if request is non-actionable, command warns and writes no files
 4. if request is actionable, command writes:
-   - `/tmp/pi-fenced/proposals/<id>.json`
-   - `/tmp/pi-fenced/control/request-<id>.json`
+   - `/tmp/pi-fenced-<uid>/proposals/<id>.json`
+   - `/tmp/pi-fenced-<uid>/control/request-<id>.json`
 5. command asks whether to shutdown for external apply handoff
 
 ### External apply checks
@@ -438,4 +455,5 @@ Then it prompts **Yes/No**:
 - `rejected`: target unchanged; request/proposal cleaned
 - `applied`: target updated; request/proposal cleaned
 - `apply-failed`: apply or post-apply validation failed; rollback
-  attempted; inspect backup under `/tmp/pi-fenced/backups/<id>/`
+  attempted; inspect backup under
+  `/tmp/pi-fenced-<uid>/backups/<id>/`

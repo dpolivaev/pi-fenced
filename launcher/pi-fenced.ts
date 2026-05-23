@@ -40,6 +40,10 @@ import {
 	type BuildLaunchSpecInput,
 	type LaunchSpec,
 } from "./run-under-fence.ts";
+import {
+	prepareMacosFenceTmpDir,
+	type PrepareMacosFenceTmpDirResult,
+} from "./macos-fence-tmpdir.ts";
 
 export interface RunPiFencedDependencies {
 	warn: (message: string) => void;
@@ -57,6 +61,7 @@ export interface RunPiFencedDependencies {
 	) => void;
 	getPlatform: () => NodeJS.Platform;
 	validateFenceConfig: (configPath: string) => void;
+	prepareMacosFenceTmpDir: () => PrepareMacosFenceTmpDirResult;
 	writeLockedSettingsFile: (input: {
 		activePresetPath: string;
 		fencePaths: Pick<ResolvedFencePaths, "fenceDirectoryPath" | "fenceBaseConfigPath">;
@@ -202,6 +207,7 @@ function createBaseDependencies(
 		writeLauncherPreferences,
 		getPlatform: () => process.platform,
 		validateFenceConfig,
+		prepareMacosFenceTmpDir,
 		writeLockedSettingsFile,
 		buildLaunchSpec,
 		runLaunchSpec,
@@ -260,6 +266,20 @@ function shouldEnableMacosPasteboardForRun(
 	return preferences.allowMacosPasteboard;
 }
 
+function prepareMacosFenceTmpDirIfNeeded(
+	parsed: ReturnType<typeof parseLauncherArguments>,
+	dependencies: RunPiFencedDependencies,
+): void {
+	if (parsed.withoutFence || dependencies.getPlatform() !== "darwin") {
+		return;
+	}
+
+	const result = dependencies.prepareMacosFenceTmpDir();
+	if (result.warningMessage) {
+		dependencies.warn(result.warningMessage);
+	}
+}
+
 function prepareLaunchContext<TDependencies extends RunPiFencedDependencies>(
 	input: { argv: string[]; env?: NodeJS.ProcessEnv },
 	dependencies: TDependencies,
@@ -302,6 +322,8 @@ function prepareLaunchContext<TDependencies extends RunPiFencedDependencies>(
 				"launcher/applier and active Fence config files are writable for this run.",
 		);
 	}
+
+	prepareMacosFenceTmpDirIfNeeded(parsed, dependencies);
 
 	const enableMacosPasteboard = shouldEnableMacosPasteboardForRun(
 		parsed,

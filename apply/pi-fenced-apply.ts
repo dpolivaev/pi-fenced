@@ -11,6 +11,7 @@ import { basename, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";
 import { pathToFileURL } from "node:url";
+import { resolvePiFencedRoot } from "../runtime-root.ts";
 import { validateFenceConfig } from "../launcher/config-guard.ts";
 import { applyReplaceWithRollback } from "./atomic-apply.ts";
 import { assertGlobalTargetPolicy } from "./global-path-policy.ts";
@@ -42,7 +43,7 @@ export interface RunPiFencedApplyInput {
 	dependencies?: Partial<ApplyWorkflowDependencies>;
 }
 
-const DEFAULT_RUNTIME_ROOT = "/tmp/pi-fenced";
+const DEFAULT_RUNTIME_ROOT = resolvePiFencedRoot();
 const REQUEST_FILE_PATTERN = /^request-(.+)\.json$/;
 
 export const APPLY_CALLER_ENV_KEY = "PI_FENCED_APPLY_CALLER";

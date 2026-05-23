@@ -93,10 +93,19 @@ Responsibilities:
   - warn loudly when unlock mode is active
 - Resolve one active global preset per launcher run from
   `selection.json`
-- In fenced + locked mode, generate a per-run settings overlay:
-  - `/tmp/pi-fenced/runtime/launcher-locked-settings.<run-id>.json`
+- In fenced + locked mode, generate a per-run settings overlay under
+  the per-user runtime root:
+  - `/tmp/pi-fenced-<uid>/runtime/launcher-locked-settings.<run-id>.json`
   - overlay extends the selected preset and injects
     `filesystem.denyWrite`
+- On macOS fenced launches, perform a best-effort pre-launch check of
+  Fence's hardcoded `/tmp/fence` temp directory:
+  - create it when missing
+  - if current user owns it and mode is not `1777`, adjust it to
+    `1777`
+  - if another user owns it, do not attempt ownership changes; warn
+    only when the existing mode is not already usable as a shared
+    sticky tmp directory
 - Launch PI:
   - fenced default: `fence [-m] --settings <active> -- pi <args>`
   - unfenced unlock: `pi <args>`
@@ -139,7 +148,8 @@ Responsibilities:
     non-overlapping edits)
   - enforce resulting content is a JSON object
 - Ask user confirmation.
-- Write proposal and request artifacts under `/tmp/pi-fenced`.
+- Write proposal and request artifacts under the same per-user runtime
+  root.
 - Optionally shutdown PI for launcher handoff.
 
 `/show-fence-config` flow:
@@ -192,13 +202,19 @@ Design properties:
 
 ## Runtime files and directories
 
-All operational control artifacts live under `/tmp/pi-fenced`:
+All operational control artifacts live under the per-user runtime root
+`/tmp/pi-fenced-<uid>`:
 
-- requests: `/tmp/pi-fenced/control/request-<id>.json`
-- proposals: `/tmp/pi-fenced/proposals/<id>.json`
-- backups: `/tmp/pi-fenced/backups/<id>/...`
+- requests: `/tmp/pi-fenced-<uid>/control/request-<id>.json`
+- proposals: `/tmp/pi-fenced-<uid>/proposals/<id>.json`
+- backups: `/tmp/pi-fenced-<uid>/backups/<id>/...`
 - lock overlays:
-  `/tmp/pi-fenced/runtime/launcher-locked-settings.<run-id>.json`
+  `/tmp/pi-fenced-<uid>/runtime/launcher-locked-settings.<run-id>.json`
+
+Fence's own macOS temp directory remains separate and launcher-managed
+only as a best-effort preflight:
+
+- Fence temp dir: `/tmp/fence`
 
 Global preset paths:
 

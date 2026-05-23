@@ -6,11 +6,12 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { resolvePiFencedRoot } from "../runtime-root.ts";
 
 export const PI_FENCED_ACTIVE_LAUNCH_STATE_PATH_ENV =
 	"PI_FENCED_ACTIVE_LAUNCH_STATE_PATH";
 
-const DEFAULT_RUNTIME_ROOT = "/tmp/pi-fenced";
+const DEFAULT_RUNTIME_ROOT = resolvePiFencedRoot();
 
 interface ActiveLaunchState {
 	sessionFile?: string;
