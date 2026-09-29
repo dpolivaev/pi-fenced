@@ -5,6 +5,8 @@ export interface ParsedLauncherArguments {
 	helpRequested: boolean;
 	allowMacosPasteboardPermanently: boolean;
 	disallowMacosPasteboardPermanently: boolean;
+	allowMacosTempUnixSocketsPermanently: boolean;
+	disallowMacosTempUnixSocketsPermanently: boolean;
 	piArgs: string[];
 	warnings: string[];
 	presetCommand?:
@@ -21,6 +23,8 @@ function createDefaultParsedLauncherArguments(): ParsedLauncherArguments {
 		helpRequested: false,
 		allowMacosPasteboardPermanently: false,
 		disallowMacosPasteboardPermanently: false,
+		allowMacosTempUnixSocketsPermanently: false,
+		disallowMacosTempUnixSocketsPermanently: false,
 		piArgs: [],
 		warnings: [],
 	};
@@ -106,6 +110,16 @@ export function parseLauncherArguments(argv: string[]): ParsedLauncherArguments 
 			continue;
 		}
 
+		if (arg === "--allow-macos-temp-unix-sockets-permanently") {
+			parsed.allowMacosTempUnixSocketsPermanently = true;
+			continue;
+		}
+
+		if (arg === "--disallow-macos-temp-unix-sockets-permanently") {
+			parsed.disallowMacosTempUnixSocketsPermanently = true;
+			continue;
+		}
+
 		parsed.piArgs.push(arg);
 	}
 
@@ -116,6 +130,16 @@ export function parseLauncherArguments(argv: string[]): ParsedLauncherArguments 
 		throw new Error(
 			"--allow-macos-pasteboard-permanently and " +
 				"--disallow-macos-pasteboard-permanently cannot be used together",
+		);
+	}
+
+	if (
+		parsed.allowMacosTempUnixSocketsPermanently &&
+		parsed.disallowMacosTempUnixSocketsPermanently
+	) {
+		throw new Error(
+			"--allow-macos-temp-unix-sockets-permanently and " +
+				"--disallow-macos-temp-unix-sockets-permanently cannot be used together",
 		);
 	}
 

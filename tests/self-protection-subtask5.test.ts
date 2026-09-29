@@ -43,15 +43,20 @@ test("buildLockedSettingsContent produces valid JSON with extends and denyWrite"
 	const content = buildLockedSettingsContent(
 		"/Users/test/.pi/agent/fence/presets/default-configuration.json",
 		["/workspace/pi-fenced"],
-		{ enableMacosPasteboard: true },
+		{
+			enableMacosPasteboard: true,
+			allowUnixSockets: ["/var/folders/test/T"],
+		},
 	);
 
 	const parsed = JSON.parse(content) as {
 		extends: string;
+		network: { allowUnixSockets: string[] };
 		filesystem: { denyWrite: string[] };
 		macos: { mach: { lookup: readonly string[] } };
 	};
 	assert.equal(parsed.extends, "/Users/test/.pi/agent/fence/presets/default-configuration.json");
+	assert.deepEqual(parsed.network.allowUnixSockets, ["/var/folders/test/T"]);
 	assert.deepEqual(parsed.filesystem.denyWrite, ["/workspace/pi-fenced"]);
 	assert.deepEqual(parsed.macos.mach.lookup, MACOS_PASTEBOARD_MACH_LOOKUPS);
 	assert.equal(content.endsWith("\n"), true);
@@ -70,6 +75,7 @@ test("writeLockedSettingsFile writes per-run launcher-locked settings file", () 
 			projectRoot: "/workspace/pi-fenced",
 			launcherPreferencesPath: "/Users/test/.pi/agent/pi-fenced/preferences.json",
 			enableMacosPasteboard: true,
+			allowUnixSockets: ["/var/folders/test/T"],
 			fencePaths: {
 				fenceDirectoryPath: "/Users/test/.pi/agent/fence",
 				fenceBaseConfigPath: "/Users/test/.config/fence/fence.json",
@@ -94,10 +100,12 @@ test("writeLockedSettingsFile writes per-run launcher-locked settings file", () 
 
 	const parsed = JSON.parse(writes[0].content) as {
 		extends: string;
+		network: { allowUnixSockets: string[] };
 		filesystem: { denyWrite: string[] };
 		macos: { mach: { lookup: readonly string[] } };
 	};
 	assert.equal(parsed.extends, "/Users/test/.pi/agent/fence/presets/default-configuration.json");
+	assert.deepEqual(parsed.network.allowUnixSockets, ["/var/folders/test/T"]);
 	assert.deepEqual(parsed.filesystem.denyWrite, [
 		"/workspace/pi-fenced",
 		"/Users/test/.pi/agent/fence",

@@ -9,6 +9,7 @@ Finished tasks reflected here:
 - `tasks/done/001-global-scope-pi-fenced-runtime-with-external-configuration-apply.md`
 - `tasks/done/002-fence-configuration-schema-and-prompt-hardening.md`
 - `tasks/done/004-persistent-macos-pasteboard-option.md`
+- `tasks/done/005-persistent-macos-temp-unix-sockets-option.md`
 
 Deferred work:
 
@@ -98,6 +99,10 @@ Responsibilities:
   - `/tmp/pi-fenced-<uid>/runtime/launcher-locked-settings.<run-id>.json`
   - overlay extends the selected preset and injects
     `filesystem.denyWrite`
+  - when enabled by launcher preference on macOS, the same overlay also
+    injects pasteboard `mach.lookup` access and/or
+    `network.allowUnixSockets` for the host temp directory captured
+    before entering Fence
 - On macOS fenced launches, perform a best-effort pre-launch check of
   Fence's hardcoded `/tmp/fence` temp directory:
   - create it when missing

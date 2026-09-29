@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -60,6 +61,7 @@ export interface RunPiFencedDependencies {
 		preferences: LauncherPreferences,
 	) => void;
 	getPlatform: () => NodeJS.Platform;
+	getHostTmpDir: () => string;
 	validateFenceConfig: (configPath: string) => void;
 	prepareMacosFenceTmpDir: () => PrepareMacosFenceTmpDirResult;
 	writeLockedSettingsFile: (input: {
@@ -68,6 +70,7 @@ export interface RunPiFencedDependencies {
 		launcherPreferencesPath?: string;
 		includeDenyWrite?: boolean;
 		enableMacosPasteboard?: boolean;
+		allowUnixSockets?: string[];
 	}) => SelfProtectionResult;
 	buildLaunchSpec: (input: BuildLaunchSpecInput) => LaunchSpec;
 	runLaunchSpec: (spec: LaunchSpec) => { exitCode: number };
@@ -128,6 +131,10 @@ export const PI_FENCED_HELP_TEXT = [
 	"      Persist fenced macOS pasteboard access opt-in",
 	"  --disallow-macos-pasteboard-permanently",
 	"      Remove fenced macOS pasteboard access opt-in",
+	"  --allow-macos-temp-unix-sockets-permanently",
+	"      Persist fenced macOS temp Unix socket access opt-in",
+	"  --disallow-macos-temp-unix-sockets-permanently",
+	"      Remove fenced macOS temp Unix socket access opt-in",
 	"",
 	"Forwarding:",
 	"  Remaining args are forwarded to pi.",
@@ -206,6 +213,7 @@ function createBaseDependencies(
 		readLauncherPreferences,
 		writeLauncherPreferences,
 		getPlatform: () => process.platform,
+		getHostTmpDir: () => tmpdir(),
 		validateFenceConfig,
 		prepareMacosFenceTmpDir,
 		writeLockedSettingsFile,
@@ -247,6 +255,28 @@ function updateLauncherPreferences(
 		);
 	}
 
+	if (parsed.allowMacosTempUnixSocketsPermanently) {
+		preferences = {
+			...preferences,
+			allowMacosTempUnixSockets: true,
+		};
+		dependencies.writeLauncherPreferences(paths.preferencesPath, preferences);
+		dependencies.warn(
+			"macOS temp Unix socket access permanently enabled for future fenced runs.",
+		);
+	}
+
+	if (parsed.disallowMacosTempUnixSocketsPermanently) {
+		preferences = {
+			...preferences,
+			allowMacosTempUnixSockets: false,
+		};
+		dependencies.writeLauncherPreferences(paths.preferencesPath, preferences);
+		dependencies.warn(
+			"macOS temp Unix socket access permanently disabled for future fenced runs.",
+		);
+	}
+
 	return preferences;
 }
 
@@ -264,6 +294,22 @@ function shouldEnableMacosPasteboardForRun(
 	}
 
 	return preferences.allowMacosPasteboard;
+}
+
+function shouldAllowMacosTempUnixSocketsForRun(
+	parsed: ReturnType<typeof parseLauncherArguments>,
+	preferences: LauncherPreferences,
+	dependencies: RunPiFencedDependencies,
+): boolean {
+	if (parsed.withoutFence) {
+		return false;
+	}
+
+	if (dependencies.getPlatform() !== "darwin") {
+		return false;
+	}
+
+	return preferences.allowMacosTempUnixSockets;
 }
 
 function prepareMacosFenceTmpDirIfNeeded(
@@ -334,9 +380,24 @@ function prepareLaunchContext<TDependencies extends RunPiFencedDependencies>(
 		dependencies.warn("macOS pasteboard access active for this fenced run.");
 	}
 
+	const allowMacosTempUnixSockets = shouldAllowMacosTempUnixSocketsForRun(
+		parsed,
+		launcherPreferences,
+		dependencies,
+	);
+	const allowUnixSockets = allowMacosTempUnixSockets
+		? [dependencies.getHostTmpDir()]
+		: [];
+	if (allowMacosTempUnixSockets) {
+		dependencies.warn("macOS temp Unix socket access active for this fenced run.");
+	}
+
 	let activeSettingsPath = activePresetPath;
 	let generatedLockedSettingsPath: string | undefined;
-	if (!parsed.withoutFence && (enableMacosPasteboard || !parsed.allowSelfModify)) {
+	if (
+		!parsed.withoutFence &&
+		(enableMacosPasteboard || allowMacosTempUnixSockets || !parsed.allowSelfModify)
+	) {
 		const lockedSettings = dependencies.writeLockedSettingsFile({
 			activePresetPath,
 			fencePaths: {
@@ -346,6 +407,7 @@ function prepareLaunchContext<TDependencies extends RunPiFencedDependencies>(
 			launcherPreferencesPath: paths.preferencesPath,
 			includeDenyWrite: !parsed.allowSelfModify,
 			enableMacosPasteboard,
+			allowUnixSockets,
 		});
 		activeSettingsPath = lockedSettings.settingsPath;
 		generatedLockedSettingsPath = lockedSettings.settingsPath;

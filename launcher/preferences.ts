@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 
 export interface LauncherPreferences {
 	allowMacosPasteboard: boolean;
+	allowMacosTempUnixSockets: boolean;
 }
 
 export interface LauncherPreferencesFileOps {
@@ -14,10 +15,30 @@ export interface LauncherPreferencesFileOps {
 
 const DEFAULT_LAUNCHER_PREFERENCES: LauncherPreferences = {
 	allowMacosPasteboard: false,
+	allowMacosTempUnixSockets: false,
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
+}
+
+function readBooleanPreference(
+	parsed: Record<string, unknown>,
+	key: keyof LauncherPreferences,
+	preferencesPath: string,
+): boolean {
+	const value = parsed[key];
+	if (value === undefined) {
+		return DEFAULT_LAUNCHER_PREFERENCES[key];
+	}
+
+	if (typeof value !== "boolean") {
+		throw new Error(
+			`Invalid launcher preferences file ${preferencesPath}: ${key} must be boolean`,
+		);
+	}
+
+	return value;
 }
 
 export function readLauncherPreferences(
@@ -56,19 +77,17 @@ export function readLauncherPreferences(
 		);
 	}
 
-	const allowMacosPasteboard = parsed.allowMacosPasteboard;
-	if (allowMacosPasteboard === undefined) {
-		return { ...DEFAULT_LAUNCHER_PREFERENCES };
-	}
-
-	if (typeof allowMacosPasteboard !== "boolean") {
-		throw new Error(
-			`Invalid launcher preferences file ${preferencesPath}: allowMacosPasteboard must be boolean`,
-		);
-	}
-
 	return {
-		allowMacosPasteboard,
+		allowMacosPasteboard: readBooleanPreference(
+			parsed,
+			"allowMacosPasteboard",
+			preferencesPath,
+		),
+		allowMacosTempUnixSockets: readBooleanPreference(
+			parsed,
+			"allowMacosTempUnixSockets",
+			preferencesPath,
+		),
 	};
 }
 

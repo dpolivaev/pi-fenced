@@ -233,7 +233,7 @@ test("runPiFencedWithRestartLoop keeps original preset across automatic restart"
 					presetPath: selectedPresetPath,
 				};
 			},
-			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
 			prepareMacosFenceTmpDir: () => ({
@@ -345,6 +345,7 @@ test("runPiFencedWithRestartLoop uses persistent macOS pasteboard overlay across
 		launcherPreferencesPath?: string;
 		includeDenyWrite?: boolean;
 		enableMacosPasteboard?: boolean;
+		allowUnixSockets?: string[];
 	}> = [];
 	let applyCalls = 0;
 
@@ -356,7 +357,7 @@ test("runPiFencedWithRestartLoop uses persistent macOS pasteboard overlay across
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
-			readLauncherPreferences: () => ({ allowMacosPasteboard: true }),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: true, allowMacosTempUnixSockets: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
 			prepareMacosFenceTmpDir: () => ({
@@ -369,6 +370,7 @@ test("runPiFencedWithRestartLoop uses persistent macOS pasteboard overlay across
 					launcherPreferencesPath: input.launcherPreferencesPath,
 					includeDenyWrite: input.includeDenyWrite,
 					enableMacosPasteboard: input.enableMacosPasteboard,
+					allowUnixSockets: input.allowUnixSockets,
 				});
 				return {
 					settingsPath: TEST_LOCKED_SETTINGS_PATH,
@@ -404,6 +406,90 @@ test("runPiFencedWithRestartLoop uses persistent macOS pasteboard overlay across
 			launcherPreferencesPath: "/Users/test/.pi/agent/pi-fenced/preferences.json",
 			includeDenyWrite: true,
 			enableMacosPasteboard: true,
+			allowUnixSockets: [],
+		},
+	]);
+	assert.deepEqual(buildInputs, [
+		{
+			configPath: TEST_LOCKED_SETTINGS_PATH,
+			piArgs: ["--model", "provider/model", "hello"],
+		},
+		{
+			configPath: TEST_LOCKED_SETTINGS_PATH,
+			piArgs: ["--model", "provider/model", "hello"],
+		},
+	]);
+});
+
+test("runPiFencedWithRestartLoop uses persistent macOS temp unix socket overlay across restart", async () => {
+	const buildInputs: Array<{ configPath?: string; piArgs: string[] }> = [];
+	const lockInputs: Array<{
+		launcherPreferencesPath?: string;
+		includeDenyWrite?: boolean;
+		enableMacosPasteboard?: boolean;
+		allowUnixSockets?: string[];
+	}> = [];
+	let applyCalls = 0;
+
+	const exitCode = await runPiFencedWithRestartLoop({
+		argv: ["--", "--model", "provider/model", "hello"],
+		env: { PATH: "/bin" },
+		dependencies: {
+			warn: () => {},
+			resolveFencePaths: () => createGlobalPaths(),
+			ensureBootstrapConfigs: () => {},
+			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: true }),
+			writeLauncherPreferences: () => {},
+			getPlatform: () => "darwin",
+			getHostTmpDir: () => "/var/folders/test/T",
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
+			writeLockedSettingsFile: (input) => {
+				lockInputs.push({
+					launcherPreferencesPath: input.launcherPreferencesPath,
+					includeDenyWrite: input.includeDenyWrite,
+					enableMacosPasteboard: input.enableMacosPasteboard,
+					allowUnixSockets: input.allowUnixSockets,
+				});
+				return {
+					settingsPath: TEST_LOCKED_SETTINGS_PATH,
+					protectedWritePaths: [],
+				};
+			},
+			validateFenceConfig: () => {},
+			buildLaunchSpec: (input) => {
+				buildInputs.push({ configPath: input.configPath, piArgs: input.piArgs });
+				return { command: "fence", args: [], env: {} };
+			},
+			runLaunchSpec: () => ({ exitCode: 0 }),
+			runPiFencedApply: async (): Promise<ApplyOutcome> => {
+				applyCalls += 1;
+				if (applyCalls === 1) {
+					return {
+						type: "applied",
+						requestId: "r1",
+						message: "Applied request r1.",
+					};
+				}
+				return {
+					type: "no-request",
+					message: "No pending apply requests.",
+				};
+			},
+		},
+	});
+
+	assert.equal(exitCode, 0);
+	assert.deepEqual(lockInputs, [
+		{
+			launcherPreferencesPath: "/Users/test/.pi/agent/pi-fenced/preferences.json",
+			includeDenyWrite: true,
+			enableMacosPasteboard: false,
+			allowUnixSockets: ["/var/folders/test/T"],
 		},
 	]);
 	assert.deepEqual(buildInputs, [

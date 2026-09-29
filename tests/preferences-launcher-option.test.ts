@@ -11,6 +11,7 @@ import {
 test("readLauncherPreferences defaults when file is missing", () => {
 	assert.deepEqual(readLauncherPreferences(piTmpPath("nonexistent-preferences.json")), {
 		allowMacosPasteboard: false,
+		allowMacosTempUnixSockets: false,
 	});
 });
 
@@ -21,15 +22,36 @@ test("writeLauncherPreferences persists allowMacosPasteboard", () => {
 	try {
 		writeLauncherPreferences(preferencesPath, {
 			allowMacosPasteboard: true,
+			allowMacosTempUnixSockets: false,
 		});
 
 		assert.deepEqual(readLauncherPreferences(preferencesPath), {
 			allowMacosPasteboard: true,
+			allowMacosTempUnixSockets: false,
 		});
 		assert.equal(
 			readFileSync(preferencesPath, "utf-8"),
-			'{\n  "allowMacosPasteboard": true\n}\n',
+			'{\n  "allowMacosPasteboard": true,\n  "allowMacosTempUnixSockets": false\n}\n',
 		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("writeLauncherPreferences persists allowMacosTempUnixSockets", () => {
+	const root = createPiTempRoot("pi-fenced-preferences-temp-unix-sockets-");
+	const preferencesPath = join(root, "preferences.json");
+
+	try {
+		writeLauncherPreferences(preferencesPath, {
+			allowMacosPasteboard: false,
+			allowMacosTempUnixSockets: true,
+		});
+
+		assert.deepEqual(readLauncherPreferences(preferencesPath), {
+			allowMacosPasteboard: false,
+			allowMacosTempUnixSockets: true,
+		});
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
@@ -42,10 +64,12 @@ test("writeLauncherPreferences persists explicit false value", () => {
 	try {
 		writeLauncherPreferences(preferencesPath, {
 			allowMacosPasteboard: false,
+			allowMacosTempUnixSockets: false,
 		});
 
 		assert.deepEqual(readLauncherPreferences(preferencesPath), {
 			allowMacosPasteboard: false,
+			allowMacosTempUnixSockets: false,
 		});
 	} finally {
 		rmSync(root, { recursive: true, force: true });
@@ -61,6 +85,25 @@ test("readLauncherPreferences rejects invalid json", () => {
 		assert.throws(
 			() => readLauncherPreferences(preferencesPath),
 			/bad JSON/,
+		);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("readLauncherPreferences rejects invalid allowMacosTempUnixSockets type", () => {
+	const root = createPiTempRoot("pi-fenced-preferences-invalid-temp-unix-sockets-");
+	const preferencesPath = join(root, "preferences.json");
+
+	try {
+		writeFileSync(
+			preferencesPath,
+			'{\n  "allowMacosPasteboard": false,\n  "allowMacosTempUnixSockets": "yes"\n}\n',
+			"utf-8",
+		);
+		assert.throws(
+			() => readLauncherPreferences(preferencesPath),
+			/allowMacosTempUnixSockets must be boolean/,
 		);
 	} finally {
 		rmSync(root, { recursive: true, force: true });

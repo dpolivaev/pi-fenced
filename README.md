@@ -271,6 +271,19 @@ Disable the persistent macOS pasteboard opt-in:
 pi-fenced --disallow-macos-pasteboard-permanently
 ```
 
+Persistent macOS temp Unix socket access opt-in (applies to future
+fenced runs until explicitly disabled):
+
+```bash
+pi-fenced --allow-macos-temp-unix-sockets-permanently
+```
+
+Disable the persistent macOS temp Unix socket opt-in:
+
+```bash
+pi-fenced --disallow-macos-temp-unix-sockets-permanently
+```
+
 Passing normal Pi arguments through the launcher (for example, explicit
 model selection):
 
@@ -291,12 +304,20 @@ Notes:
   preference under `<agentDir>/pi-fenced/preferences.json`
 - `--disallow-macos-pasteboard-permanently` clears that launcher-owned
   preference for later fenced runs
+- `--allow-macos-temp-unix-sockets-permanently` stores a launcher-owned
+  preference under `<agentDir>/pi-fenced/preferences.json`
+- `--disallow-macos-temp-unix-sockets-permanently` clears that
+  launcher-owned preference for later fenced runs
 - macOS pasteboard access is an explicit opt-in for programmatic system
   pasteboard reads by the fenced Pi process; it is broader than ordinary
   terminal text paste and is what clipboard-backed pasted-image flows
   need under Fence
-- the persistent macOS pasteboard preference has no effect in
-  `--without-fence` mode
+- macOS temp Unix socket access is an explicit opt-in for host temp-dir
+  Unix socket use by the fenced Pi process; the launcher captures the
+  host `os.tmpdir()` path before entering Fence and injects it into the
+  per-run runtime overlay as `network.allowUnixSockets`
+- the persistent macOS pasteboard and temp Unix socket preferences have
+  no effect in `--without-fence` mode
 
 ### Runtime settings overlay and self-protection
 
@@ -320,6 +341,11 @@ is not used), the overlay adds `filesystem.denyWrite` protections for:
 When persistent macOS pasteboard access is enabled, the same runtime
 settings overlay also adds the known macOS pasteboard `mach.lookup`
 services needed for fenced clipboard-backed pasteboard access.
+
+When persistent macOS temp Unix socket access is enabled, the same
+runtime settings overlay also adds `network.allowUnixSockets` for the
+host temp directory path captured by the launcher before entering
+Fence.
 
 Lifecycle and cleanup behavior:
 

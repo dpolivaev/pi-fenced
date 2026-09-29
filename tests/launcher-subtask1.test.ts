@@ -93,6 +93,29 @@ test("parseLauncherArguments rejects conflicting persistent macOS pasteboard fla
 	);
 });
 
+test("parseLauncherArguments recognizes persistent macOS temp unix socket flags", () => {
+	const parsed = parseLauncherArguments([
+		"--allow-macos-temp-unix-sockets-permanently",
+		"--",
+		"--model",
+		"x/y",
+	]);
+	assert.equal(parsed.allowMacosTempUnixSocketsPermanently, true);
+	assert.equal(parsed.disallowMacosTempUnixSocketsPermanently, false);
+	assert.deepEqual(parsed.piArgs, ["--model", "x/y"]);
+});
+
+test("parseLauncherArguments rejects conflicting persistent macOS temp unix socket flags", () => {
+	assert.throws(
+		() =>
+			parseLauncherArguments([
+				"--allow-macos-temp-unix-sockets-permanently",
+				"--disallow-macos-temp-unix-sockets-permanently",
+			]),
+		/cannot be used together/,
+	);
+});
+
 test("resolveAgentDir defaults to ~/.pi/agent", () => {
 	const resolved = resolveAgentDir({ env: {}, homeDir: "/Users/test" });
 	assert.equal(resolved, "/Users/test/.pi/agent");
@@ -275,7 +298,7 @@ test("runPiFenced uses locked runtime settings in fenced mode by default", () =>
 				events.push("bootstrap");
 			},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
-			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
 			prepareMacosFenceTmpDir: () => {
@@ -334,7 +357,7 @@ test("runPiFenced skips macOS fence tmp preparation outside fenced macOS launche
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
-			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "linux",
 			prepareMacosFenceTmpDir: () => {
@@ -362,7 +385,7 @@ test("runPiFenced skips macOS fence tmp preparation outside fenced macOS launche
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
-			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
 			prepareMacosFenceTmpDir: () => {
@@ -399,7 +422,7 @@ test("runPiFenced warns when macOS fence tmp directory cannot be adjusted", () =
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
-			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
 			prepareMacosFenceTmpDir: () => ({
@@ -437,7 +460,7 @@ test("runPiFenced removes generated locked settings file on exit", () => {
 				resolveFencePaths: () => createGlobalPaths(),
 				ensureBootstrapConfigs: () => {},
 				resolveSelectedGlobalPreset: () => createResolvedPreset(),
-				readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+				readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
 				writeLauncherPreferences: () => {},
 				getPlatform: () => "darwin",
 				prepareMacosFenceTmpDir: () => ({
@@ -479,7 +502,7 @@ test("runPiFenced skips locked settings when unlock flag is enabled", () => {
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
-			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
 			prepareMacosFenceTmpDir: () => ({
@@ -515,6 +538,7 @@ test("runPiFenced uses runtime overlay when persistent macOS pasteboard access i
 		launcherPreferencesPath?: string;
 		includeDenyWrite?: boolean;
 		enableMacosPasteboard?: boolean;
+		allowUnixSockets?: string[];
 	}> = [];
 	const validateCalls: string[] = [];
 
@@ -526,7 +550,7 @@ test("runPiFenced uses runtime overlay when persistent macOS pasteboard access i
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
-			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
 			writeLauncherPreferences: (pathValue, preferences) => {
 				writePreferenceCalls.push({
 					pathValue,
@@ -544,6 +568,7 @@ test("runPiFenced uses runtime overlay when persistent macOS pasteboard access i
 					launcherPreferencesPath: input.launcherPreferencesPath,
 					includeDenyWrite: input.includeDenyWrite,
 					enableMacosPasteboard: input.enableMacosPasteboard,
+					allowUnixSockets: input.allowUnixSockets,
 				});
 				return {
 					settingsPath: TEST_LOCKED_SETTINGS_PATH,
@@ -570,6 +595,7 @@ test("runPiFenced uses runtime overlay when persistent macOS pasteboard access i
 			launcherPreferencesPath: "/Users/test/.pi/agent/pi-fenced/preferences.json",
 			includeDenyWrite: false,
 			enableMacosPasteboard: true,
+			allowUnixSockets: [],
 		},
 	]);
 	assert.deepEqual(validateCalls, [TEST_LOCKED_SETTINGS_PATH]);
@@ -579,6 +605,83 @@ test("runPiFenced uses runtime overlay when persistent macOS pasteboard access i
 		/macOS pasteboard access permanently enabled for future fenced runs/,
 	);
 	assert.match(warnings.join("\n"), /macOS pasteboard access active for this fenced run/);
+});
+
+test("runPiFenced uses runtime overlay when persistent macOS temp unix socket access is enabled", () => {
+	const warnings: string[] = [];
+	const writePreferenceCalls: Array<{ pathValue: string; value: boolean }> = [];
+	const lockInputs: Array<{
+		launcherPreferencesPath?: string;
+		includeDenyWrite?: boolean;
+		enableMacosPasteboard?: boolean;
+		allowUnixSockets?: string[];
+	}> = [];
+	const validateCalls: string[] = [];
+
+	const exitCode = runPiFenced({
+		argv: ["--allow-self-modify", "--allow-macos-temp-unix-sockets-permanently", "--", "hello"],
+		env: { PATH: "/bin" },
+		dependencies: {
+			warn: (message) => warnings.push(message),
+			resolveFencePaths: () => createGlobalPaths(),
+			ensureBootstrapConfigs: () => {},
+			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
+			writeLauncherPreferences: (pathValue, preferences) => {
+				writePreferenceCalls.push({
+					pathValue,
+					value: preferences.allowMacosTempUnixSockets,
+				});
+			},
+			getPlatform: () => "darwin",
+			getHostTmpDir: () => "/var/folders/test/T",
+			prepareMacosFenceTmpDir: () => ({
+				path: "/tmp/fence",
+				created: false,
+				permissionsAdjusted: false,
+			}),
+			writeLockedSettingsFile: (input) => {
+				lockInputs.push({
+					launcherPreferencesPath: input.launcherPreferencesPath,
+					includeDenyWrite: input.includeDenyWrite,
+					enableMacosPasteboard: input.enableMacosPasteboard,
+					allowUnixSockets: input.allowUnixSockets,
+				});
+				return {
+					settingsPath: TEST_LOCKED_SETTINGS_PATH,
+					protectedWritePaths: [],
+				};
+			},
+			validateFenceConfig: (pathValue) => {
+				validateCalls.push(pathValue);
+			},
+			buildLaunchSpec: (input) => ({ command: "fence", args: [input.configPath ?? ""], env: {} }),
+			runLaunchSpec: () => ({ exitCode: 0 }),
+		},
+	});
+
+	assert.equal(exitCode, 0);
+	assert.deepEqual(writePreferenceCalls, [
+		{
+			pathValue: "/Users/test/.pi/agent/pi-fenced/preferences.json",
+			value: true,
+		},
+	]);
+	assert.deepEqual(lockInputs, [
+		{
+			launcherPreferencesPath: "/Users/test/.pi/agent/pi-fenced/preferences.json",
+			includeDenyWrite: false,
+			enableMacosPasteboard: false,
+			allowUnixSockets: ["/var/folders/test/T"],
+		},
+	]);
+	assert.deepEqual(validateCalls, [TEST_LOCKED_SETTINGS_PATH]);
+	assert.match(warnings.join("\n"), /SELF-MODIFY UNLOCKED/);
+	assert.match(
+		warnings.join("\n"),
+		/macOS temp Unix socket access permanently enabled for future fenced runs/,
+	);
+	assert.match(warnings.join("\n"), /macOS temp Unix socket access active for this fenced run/);
 });
 
 test("runPiFenced refuses --without-fence unless unlock flag is provided", () => {
@@ -591,7 +694,7 @@ test("runPiFenced refuses --without-fence unless unlock flag is provided", () =>
 					resolveFencePaths: () => createGlobalPaths(),
 					ensureBootstrapConfigs: () => {},
 					resolveSelectedGlobalPreset: () => createResolvedPreset(),
-					readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+					readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
 					writeLauncherPreferences: () => {},
 					getPlatform: () => "darwin",
 					writeLockedSettingsFile: () => ({
@@ -623,7 +726,7 @@ test("runPiFenced allows --without-fence when unlock flag is provided", () => {
 				bootstrapCalls += 1;
 			},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
-			readLauncherPreferences: () => ({ allowMacosPasteboard: false }),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
 			writeLauncherPreferences: () => {},
 			getPlatform: () => "darwin",
 			prepareMacosFenceTmpDir: () => ({

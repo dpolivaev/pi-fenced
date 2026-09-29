@@ -25,6 +25,7 @@ export interface SelfProtectionInput {
 	launcherPreferencesPath?: string;
 	includeDenyWrite?: boolean;
 	enableMacosPasteboard?: boolean;
+	allowUnixSockets?: string[];
 }
 
 export interface SelfProtectionResult {
@@ -100,10 +101,15 @@ export function buildLockedSettingsContent(
 	protectedWritePaths: string[],
 	options: {
 		enableMacosPasteboard?: boolean;
+		allowUnixSockets?: string[];
 	} = {},
 ): string {
+	const allowUnixSockets = dedupePaths(options.allowUnixSockets ?? []);
 	const content: {
 		extends: string;
+		network?: {
+			allowUnixSockets: string[];
+		};
 		filesystem?: {
 			denyWrite: string[];
 		};
@@ -115,6 +121,12 @@ export function buildLockedSettingsContent(
 	} = {
 		extends: normalizeAbsolute(baseConfigPath),
 	};
+
+	if (allowUnixSockets.length > 0) {
+		content.network = {
+			allowUnixSockets,
+		};
+	}
 
 	if (protectedWritePaths.length > 0) {
 		content.filesystem = {
@@ -258,6 +270,7 @@ export function writeLockedSettingsFile(
 		protectedWritePaths,
 		{
 			enableMacosPasteboard: input.enableMacosPasteboard,
+			allowUnixSockets: input.allowUnixSockets,
 		},
 	);
 
