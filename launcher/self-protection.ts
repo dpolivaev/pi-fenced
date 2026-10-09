@@ -23,6 +23,7 @@ export interface SelfProtectionInput {
 	runtimeRoot?: string;
 	runId?: string;
 	launcherPreferencesPath?: string;
+	fenceExecutablePath?: string;
 	includeDenyWrite?: boolean;
 	enableMacosPasteboard?: boolean;
 	allowUnixSockets?: string[];
@@ -85,6 +86,13 @@ export function computeProtectedWritePaths(input: SelfProtectionInput): string[]
 		? normalizeAbsolute(input.launcherPreferencesPath)
 		: undefined;
 
+	const fenceExecutablePath = input.fenceExecutablePath;
+	if (fenceExecutablePath && /[*?\[\]]/.test(fenceExecutablePath)) {
+		throw new Error(
+			"Cannot protect a Fence executable path containing glob characters (*?[]): " + fenceExecutablePath,
+		);
+	}
+
 	return dedupePaths([
 		projectRoot,
 		fenceDirectoryPath,
@@ -93,6 +101,7 @@ export function computeProtectedWritePaths(input: SelfProtectionInput): string[]
 		...(launcherPreferencesPath
 			? [launcherPreferencesPath, dirname(launcherPreferencesPath)]
 			: []),
+		...(fenceExecutablePath ? [fenceExecutablePath] : []),
 	]);
 }
 

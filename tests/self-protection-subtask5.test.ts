@@ -8,7 +8,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { createPiTempRoot, piTmpPath } from "./tmp-paths.ts";
 import {
 	buildLockedSettingsContent,
@@ -17,6 +17,67 @@ import {
 	pruneStaleLockedSettingsFiles,
 	writeLockedSettingsFile,
 } from "../launcher/self-protection.ts";
+
+function executableProtectionInput(t: TestContext) {
+	const runtimeRoot = createPiTempRoot("fence-protection-settings-");
+	t.after(() => rmSync(runtimeRoot, { recursive: true, force: true }));
+	return {
+		activePresetPath: "/agent/fence/presets/default.json",
+		projectRoot: "/workspace/pi-fenced",
+		fenceExecutablePath: "/workspace/fence/fence",
+		runtimeRoot,
+		runId: "test",
+		fencePaths: {
+			fenceDirectoryPath: "/agent/fence",
+			fenceBaseConfigPath: "/config/fence/fence.json",
+		},
+	};
+}
+
+test("locked settings protect the resolved Fence executable", (t) => {
+	const input = executableProtectionInput(t);
+	let content = "";
+	const result = writeLockedSettingsFile(input, {
+		mkdirSync: () => {},
+		writeFileSync: (_path, text) => { content = text; },
+	});
+
+	assert.deepEqual(JSON.parse(content).filesystem.denyWrite, [
+		"/workspace/pi-fenced", "/agent/fence", "/config/fence/fence.json", "/config/fence",
+		"/workspace/fence/fence",
+	]);
+	assert.ok(result.protectedWritePaths.includes(input.fenceExecutablePath));
+	assert.ok(!result.protectedWritePaths.includes("/workspace/fence"));
+});
+
+test("unlocked settings omit executable write protection", (t) => {
+	let content = "";
+	const result = writeLockedSettingsFile({
+		...executableProtectionInput(t),
+		fenceExecutablePath: "/workspace/build[local]/fence",
+		includeDenyWrite: false,
+		enableMacosPasteboard: true,
+	}, {
+		mkdirSync: () => {},
+		writeFileSync: (_path, text) => { content = text; },
+	});
+
+	assert.deepEqual(result.protectedWritePaths, []);
+	assert.equal(JSON.parse(content).filesystem, undefined);
+	assert.deepEqual(JSON.parse(content).macos.mach.lookup, MACOS_PASTEBOARD_MACH_LOOKUPS);
+});
+
+test("locked settings reject executable paths containing glob characters", (t) => {
+	for (const character of ["*", "?", "[", "]"]) {
+		assert.throws(() => writeLockedSettingsFile({
+			...executableProtectionInput(t),
+			fenceExecutablePath: `/workspace/build${character}/fence`,
+		}, {
+			mkdirSync: () => assert.fail("must fail before creating directories"),
+			writeFileSync: () => assert.fail("must not write an unsafe policy"),
+		}), /Cannot protect.*glob characters/);
+	}
+});
 
 test("computeProtectedWritePaths normalizes and protects full package + fence directory", () => {
 	const paths = computeProtectedWritePaths({

@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { getFenceExecutableCommand } from "./fence-executable.ts";
 
 export interface FenceValidationResult {
 	exitCode: number;
@@ -10,11 +11,16 @@ export type FenceValidator = (args: string[]) => FenceValidationResult;
 
 export function validateFenceConfig(
 	configPath: string,
+	env: NodeJS.ProcessEnv = process.env,
 	validator: FenceValidator = (args) => {
-		const result = spawnSync("fence", args, {
+		const result = spawnSync(getFenceExecutableCommand(env), args, {
 			encoding: "utf8",
 			stdio: "pipe",
+			env,
 		});
+		if (result.error) {
+			throw result.error;
+		}
 		return {
 			exitCode: result.status ?? 1,
 			stderr: result.stderr ?? "",

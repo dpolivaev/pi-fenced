@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { existsSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import type { ApplyOutcome } from "../apply/outcome.ts";
 import { createActiveLaunchStatePath } from "../launcher/active-launch-state.ts";
@@ -8,7 +10,10 @@ import {
 	stripSessionSelectorArgs,
 } from "../launcher/pi-fenced.ts";
 import { resolvePiFencedRoot } from "../runtime-root.ts";
-import { TEST_TMPDIR, piTmpPath } from "./tmp-paths.ts";
+import { TEST_TMPDIR, createPiTempRoot, piTmpPath } from "./tmp-paths.ts";
+import { writeLockedSettingsFile } from "../launcher/self-protection.ts";
+import { runLaunchSpec } from "../launcher/run-under-fence.ts";
+import { writeRecordingFence } from "./fence-executable-fixture.ts";
 
 function createGlobalPaths() {
 	return {
@@ -39,6 +44,68 @@ const TEST_CURRENT_SESSION_PATH = piTmpPath("sessions", "current.jsonl");
 function createTestActiveLaunchStatePath(runId: string): string {
 	return createActiveLaunchStatePath({ runtimeRoot: TEST_RUNTIME_ROOT, runId });
 }
+
+test("keeps the selected Fence across apply and restart", async (t) => {
+	const root = createPiTempRoot("fence-restart-");
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const executable = join(root, "original", "fence");
+	const replacement = join(root, "replacement", "fence");
+	const alias = join(root, "fence-link");
+	const logPath = join(root, "original.jsonl");
+	const replacementLog = join(root, "replacement.jsonl");
+	writeRecordingFence(executable, logPath);
+	writeRecordingFence(replacement, replacementLog);
+	symlinkSync(executable, alias);
+	const selected = realpathSync(executable);
+	const env = { PATH: dirname(process.execPath), PI_FENCED_FENCE_BIN: alias };
+	const applySelections: Array<string | undefined> = [];
+	let launchCalls = 0;
+	let applyCalls = 0;
+
+	const exitCode = await runPiFencedWithRestartLoop({
+		argv: ["--", "--no-session", "hello"],
+		env,
+		dependencies: {
+			warn: () => {},
+			resolveFencePaths: () => createGlobalPaths(),
+			ensureBootstrapConfigs: () => {},
+			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
+			prepareMacosFenceTmpDir: () => ({ path: "/tmp/fence", created: false, permissionsAdjusted: false }),
+			writeLockedSettingsFile: (input) => writeLockedSettingsFile({ ...input, runtimeRoot: root }),
+			createActiveLaunchStatePath: () => join(root, "state.json"),
+			runLaunchSpec: (spec) => {
+				launchCalls += 1;
+				assert.ok(launchCalls <= 2, "restart loop must terminate");
+				return runLaunchSpec(spec);
+			},
+			runPiFencedApply: async ({ env: applyEnv }) => {
+				applySelections.push(applyEnv.PI_FENCED_FENCE_BIN);
+				applyCalls += 1;
+				if (applyCalls === 1) {
+					unlinkSync(alias);
+					symlinkSync(replacement, alias);
+					env.PI_FENCED_FENCE_BIN = "";
+					return { type: "applied", requestId: "selection-test", message: "Applied" };
+				}
+				return { type: "no-request", message: "No pending request" };
+			},
+		},
+	});
+
+	const calls = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+	assert.equal(exitCode, 0);
+	assert.equal(applyCalls, 2);
+	assert.equal(calls.length, 4);
+	assert.deepEqual(applySelections, [selected, selected]);
+	assert.equal(realpathSync(alias), realpathSync(replacement));
+	assert.deepEqual(calls.map((call) => call.selected), [selected, selected, selected, selected]);
+	assert.deepEqual(calls[0], calls[2]);
+	assert.deepEqual(calls[1], calls[3]);
+	assert.deepEqual(calls[0].args.slice(0, 3), ["config", "show", "--settings"]);
+	assert.deepEqual(calls[1].args.slice(2), ["--", "pi", "--no-session", "hello"]);
+	assert.equal(existsSync(replacementLog), false);
+});
 
 test("stripSessionSelectorArgs removes session selector arguments only", () => {
 	assert.deepEqual(
@@ -93,6 +160,7 @@ test("runPiFencedWithRestartLoop returns PI exit code when no request is pending
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: (message) => warnings.push(message),
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {
 				bootstrapCalls += 1;
@@ -144,7 +212,7 @@ test("runPiFencedWithRestartLoop returns PI exit code when no request is pending
 		fenceMonitor: false,
 		configPath: TEST_LOCKED_SETTINGS_PATH,
 		piArgs: ["--model", "provider/model"],
-		baseEnv: { PATH: "/bin" },
+		baseEnv: { PATH: "/bin", PI_FENCED_FENCE_BIN: "/test/fence" },
 	});
 });
 
@@ -171,6 +239,7 @@ test("runPiFencedWithRestartLoop restarts after applied request", async () => {
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: (message) => warnings.push(message),
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -224,6 +293,7 @@ test("runPiFencedWithRestartLoop keeps original preset across automatic restart"
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: () => {},
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => {
@@ -286,6 +356,7 @@ test("runPiFencedWithRestartLoop resumes tracked session on restart", async () =
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: () => {},
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -354,6 +425,7 @@ test("runPiFencedWithRestartLoop uses persistent macOS pasteboard overlay across
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: () => {},
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -436,6 +508,7 @@ test("runPiFencedWithRestartLoop uses persistent macOS temp unix socket overlay 
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: () => {},
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -513,6 +586,7 @@ test("runPiFencedWithRestartLoop keeps --no-session runs ephemeral across restar
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: () => {},
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -580,6 +654,7 @@ test("runPiFencedWithRestartLoop continues after malformed request outcome", asy
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: (message) => warnings.push(message),
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -641,6 +716,7 @@ test("runPiFencedWithRestartLoop preserves launcher mode and PI args across rest
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: (message) => warnings.push(message),
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),

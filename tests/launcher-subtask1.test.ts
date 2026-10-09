@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { createPiTempRoot, sharedRuntimePath } from "./tmp-paths.ts";
@@ -19,6 +19,8 @@ import {
 	resolveFencePaths,
 } from "../launcher/path-resolution.ts";
 import { buildLaunchSpec } from "../launcher/run-under-fence.ts";
+import { writeLockedSettingsFile } from "../launcher/self-protection.ts";
+import { writeRecordingFence } from "./fence-executable-fixture.ts";
 
 const TEST_LOCKED_SETTINGS_PATH = sharedRuntimePath(
 	"runtime",
@@ -262,19 +264,120 @@ test("buildLaunchSpec preserves caller-provided NODE_USE_ENV_PROXY", () => {
 });
 
 test("validateFenceConfig passes when validator succeeds", () => {
-	validateFenceConfig("/tmp/a.json", () => ({ exitCode: 0, stderr: "", stdout: "ok" }));
+	validateFenceConfig("/tmp/a.json", {}, () => ({ exitCode: 0, stderr: "", stdout: "ok" }));
 });
 
 test("validateFenceConfig throws when validator fails", () => {
 	assert.throws(
 		() =>
-			validateFenceConfig("/tmp/a.json", () => ({
+			validateFenceConfig("/tmp/a.json", {}, () => ({
 				exitCode: 2,
 				stderr: "invalid config",
 				stdout: "",
 			})),
 		/invalid config/,
 	);
+});
+
+test("uses the selected Fence for validation and launch", (t) => {
+	const root = createPiTempRoot("fence-launch-");
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const executable = join(root, "local build", "fence ; literal");
+	const alias = join(root, "fence-link");
+	const logPath = join(root, "calls.jsonl");
+	writeRecordingFence(executable, logPath);
+	symlinkSync(executable, alias);
+	const env = {
+		PATH: dirname(process.execPath),
+		PI_FENCED_FENCE_BIN: alias,
+		NODE_USE_ENV_PROXY: "0",
+		TEST_FENCE_MARKER: "startup context",
+	};
+	let protectedPaths: string[] = [];
+	let settingsPath = "";
+
+	const exitCode = runPiFenced({
+		argv: ["--fence-monitor", "--", "--model", "provider/model", "hello world"],
+		env,
+		dependencies: {
+			warn: () => {},
+			resolveFencePaths: () => createGlobalPaths(),
+			ensureBootstrapConfigs: () => {},
+			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
+			prepareMacosFenceTmpDir: () => ({ path: "/tmp/fence", created: false, permissionsAdjusted: false }),
+			writeLockedSettingsFile: (input) => {
+				const result = writeLockedSettingsFile({ ...input, runtimeRoot: root });
+				protectedPaths = result.protectedWritePaths;
+				settingsPath = result.settingsPath;
+				return result;
+			},
+			createActiveLaunchStatePath: () => join(root, "state.json"),
+		},
+	});
+
+	const selected = realpathSync(executable);
+	const calls = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+	assert.equal(exitCode, 0);
+	assert.deepEqual(calls, [
+		{ args: ["config", "show", "--settings", settingsPath], selected, marker: "startup context" },
+		{ args: ["-m", "--settings", settingsPath, "--", "pi", "--model", "provider/model", "hello world"], selected, marker: "startup context" },
+	]);
+	assert.ok(protectedPaths.includes(selected));
+	assert.ok(!protectedPaths.includes(dirname(selected)));
+	assert.equal(env.PI_FENCED_FENCE_BIN, alias);
+	assert.equal(existsSync(settingsPath), false);
+});
+
+test("reports a missing selected Fence without running the PATH alternative", (t) => {
+	const root = createPiTempRoot("fence-validation-missing-");
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const logPath = join(root, "fallback.jsonl");
+	writeRecordingFence(join(root, "fence"), logPath);
+	const missing = join(root, "missing-fence");
+
+	assert.throws(() => validateFenceConfig(join(root, "config.json"), {
+		PI_FENCED_FENCE_BIN: missing,
+		PATH: `${root}:${dirname(process.execPath)}`,
+	}), { code: "ENOENT", path: missing });
+	assert.equal(existsSync(logPath), false);
+});
+
+test("rejects invalid selection before launching Pi", () => {
+	assert.throws(() => runPiFenced({
+		argv: [],
+		env: { PI_FENCED_FENCE_BIN: "", PATH: "/bin" },
+		dependencies: {
+			validateFenceConfig: () => assert.fail("must not validate with another Fence"),
+			runLaunchSpec: () => assert.fail("must not launch Pi"),
+			ensureBootstrapConfigs: () => assert.fail("must fail before bootstrap"),
+		},
+	}), /PI_FENCED_FENCE_BIN/);
+});
+
+test("keeps unfenced launches independent of Fence selection", (t) => {
+	const root = createPiTempRoot("fence-unfenced-");
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const exitCode = runPiFenced({
+		argv: ["--without-fence", "--allow-self-modify", "--", "hello"],
+		env: { PI_FENCED_FENCE_BIN: "", PATH: "/missing" },
+		dependencies: {
+			warn: () => {},
+			resolveFenceExecutablePath: () => assert.fail("must not resolve Fence"),
+			resolveFencePaths: () => createGlobalPaths(),
+			ensureBootstrapConfigs: () => {},
+			resolveSelectedGlobalPreset: () => createResolvedPreset(),
+			readLauncherPreferences: () => ({ allowMacosPasteboard: false, allowMacosTempUnixSockets: false }),
+			validateFenceConfig: () => assert.fail("must not validate with Fence"),
+			createActiveLaunchStatePath: () => join(root, "state.json"),
+			runLaunchSpec: (spec) => {
+				assert.equal(spec.command, "pi");
+				assert.deepEqual(spec.args, ["hello"]);
+				return { exitCode: 3 };
+			},
+		},
+	});
+	assert.equal(exitCode, 3);
 });
 
 test("runPiFenced uses locked runtime settings in fenced mode by default", () => {
@@ -293,6 +396,7 @@ test("runPiFenced uses locked runtime settings in fenced mode by default", () =>
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: (message) => warnings.push(message),
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {
 				events.push("bootstrap");
@@ -343,7 +447,7 @@ test("runPiFenced uses locked runtime settings in fenced mode by default", () =>
 		fenceMonitor: true,
 		configPath: TEST_LOCKED_SETTINGS_PATH,
 		piArgs: ["--model", "provider/model"],
-		baseEnv: { PATH: "/bin" },
+		baseEnv: { PATH: "/bin", PI_FENCED_FENCE_BIN: "/test/fence" },
 	});
 });
 
@@ -354,6 +458,7 @@ test("runPiFenced skips macOS fence tmp preparation outside fenced macOS launche
 		argv: ["--", "hello"],
 		env: { PATH: "/bin" },
 		dependencies: {
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -382,6 +487,7 @@ test("runPiFenced skips macOS fence tmp preparation outside fenced macOS launche
 		argv: ["--without-fence", "--allow-self-modify", "--", "hello"],
 		env: { PATH: "/bin" },
 		dependencies: {
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -419,6 +525,7 @@ test("runPiFenced warns when macOS fence tmp directory cannot be adjusted", () =
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: (message) => warnings.push(message),
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -457,6 +564,7 @@ test("runPiFenced removes generated locked settings file on exit", () => {
 			env: { PATH: "/bin" },
 			dependencies: {
 				warn: () => {},
+				resolveFenceExecutablePath: () => "/test/fence",
 				resolveFencePaths: () => createGlobalPaths(),
 				ensureBootstrapConfigs: () => {},
 				resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -499,6 +607,7 @@ test("runPiFenced skips locked settings when unlock flag is enabled", () => {
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: (message) => warnings.push(message),
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -547,6 +656,7 @@ test("runPiFenced uses runtime overlay when persistent macOS pasteboard access i
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: (message) => warnings.push(message),
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -623,6 +733,7 @@ test("runPiFenced uses runtime overlay when persistent macOS temp unix socket ac
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: (message) => warnings.push(message),
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {},
 			resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -691,6 +802,7 @@ test("runPiFenced refuses --without-fence unless unlock flag is provided", () =>
 				argv: ["--without-fence", "--", "hello"],
 				env: { PATH: "/bin" },
 				dependencies: {
+					resolveFenceExecutablePath: () => "/test/fence",
 					resolveFencePaths: () => createGlobalPaths(),
 					ensureBootstrapConfigs: () => {},
 					resolveSelectedGlobalPreset: () => createResolvedPreset(),
@@ -721,6 +833,7 @@ test("runPiFenced allows --without-fence when unlock flag is provided", () => {
 		env: { PATH: "/bin" },
 		dependencies: {
 			warn: (message) => warnings.push(message),
+			resolveFenceExecutablePath: () => "/test/fence",
 			resolveFencePaths: () => createGlobalPaths(),
 			ensureBootstrapConfigs: () => {
 				bootstrapCalls += 1;

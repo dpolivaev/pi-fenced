@@ -66,7 +66,8 @@ apply flow, and restarts PI when needed.
 ## Prerequisites
 
 - Operating system: macOS or Linux
-- Fence installed and available on your PATH
+- A trusted Fence executable on your PATH or selected through
+  `PI_FENCED_FENCE_BIN`
   - Fence project: https://fencesandbox.com/
 
 ## Installation
@@ -173,6 +174,36 @@ Launcher-managed PI child processes also use these defaults:
   pick up proxy environment variables automatically.
 - This does **not** fix raw `node:dns` lookups or other
   direct-socket clients.
+
+### Fence executable selection
+
+To use a local Fence build without replacing the installed version:
+
+```bash
+PI_FENCED_FENCE_BIN='/absolute/path/to/fence' pi-fenced
+```
+
+- When unset, the launcher finds the first executable `fence` on PATH.
+- When set, the value must be an absolute path to an executable regular
+  file. Spaces are preserved; shell commands, arguments, and quoted `~`
+  expansion are not supported. Empty, relative, missing, or
+  non-executable overrides fail without falling back to PATH.
+- On fenced launches, the launcher resolves symlinks once at startup and
+  passes that resolved path through configuration validation, PI launch,
+  external apply, `/show-fence-config`, and automatic restarts. Retargeting the original
+  symlink does not switch the running launcher to another build.
+- Selection is per launcher run, not a saved preference. Start a new
+  launcher to select a different path. This does not change PATH or the
+  Fence used by unrelated shell commands.
+- Locked mode protects the resolved executable through Fence's existing
+  `filesystem.denyWrite` mechanism. Resolved paths containing `*?[]` are
+  rejected in locked mode because Fence interprets them as glob patterns.
+  `--allow-self-modify` removes this added protection.
+- Only the selected file is added to protection, not its entire checkout
+  or its libraries/helpers. Selection does not verify code authenticity
+  or freeze file contents against changes made outside the sandbox.
+- Help, preset commands, and direct `--without-fence` PI launches do not
+  require Fence. Fence-dependent operations still reject invalid overrides.
 
 ### Global preset ownership
 
@@ -337,6 +368,7 @@ is not used), the overlay adds `filesystem.denyWrite` protections for:
 - the full `<agentDir>/fence` directory
 - `~/.config/fence/fence.json` and its parent directory
 - `<agentDir>/pi-fenced/preferences.json` and its parent directory
+- the resolved Fence executable selected for this launcher run
 
 When persistent macOS pasteboard access is enabled, the same runtime
 settings overlay also adds the known macOS pasteboard `mach.lookup`
@@ -355,7 +387,8 @@ Lifecycle and cleanup behavior:
   files that appear to belong to currently running launcher PIDs
 
 This prevents direct in-session tampering of package control-plane code
-and active Fence config files. Normal config mutation path remains:
+and active Fence config files, and adds the selected Fence executable to
+that protection. Normal config mutation path remains:
 `/configure-fence` -> external apply.
 
 ### macOS Fence temp directory preparation
@@ -412,7 +445,7 @@ Mutation planning model for `/configure-fence`:
 Runs:
 
 ```bash
-fence config show --settings <active-global-preset>
+<selected-fence> config show --settings <active-global-preset>
 ```
 
 Displays Fence output **verbatim** (stderr chain + stdout effective

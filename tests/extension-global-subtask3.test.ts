@@ -21,7 +21,7 @@ import {
 	resolveGlobalConfigTargetPath,
 	writeRequestArtifacts,
 } from "../index.ts";
-import { PI_FENCED_ACTIVE_LAUNCH_STATE_PATH_ENV } from "../launcher/active-launch-state.ts";
+import { PI_FENCED_ACTIVE_LAUNCH_STATE_PATH_ENV, initializeActiveLaunchState } from "../launcher/active-launch-state.ts";
 
 const TEST_AGENT_DIR = piTmpPath("agent");
 const TEST_AGENT_UNDER_TEST_DIR = piTmpPath("agent-under-test");
@@ -472,86 +472,118 @@ test("composeInvalidConfigureFenceFeedback explains non-actionable requests", ()
 	assert.match(message, /concrete Fence policy change/);
 });
 
-test("show-fence-config command executes fence and shows combined output", async () => {
-	const runtimeRoot = createPiTempRoot("pi-fenced-active-preset-");
-	const statePath = join(runtimeRoot, "runtime", "active-launch.test.json");
-	mkdirSync(dirname(statePath), { recursive: true });
-	writeFileSync(
-		statePath,
-		JSON.stringify({
-			activeGlobalPresetPath: TEST_UNDER_TEST_DEFAULT_PRESET_PATH,
-			updatedAt: "2026-05-14T00:00:00.000Z",
-		}),
-		"utf-8",
-	);
+for (const { name, executable } of [
+	{ name: "show-fence-config command executes fence and shows combined output", executable: undefined },
+	{ name: "shows configuration using the selected Fence", executable: "/local build/fence" },
+]) {
+	test(name, async () => {
+		const runtimeRoot = createPiTempRoot("pi-fenced-active-preset-");
+		const statePath = join(runtimeRoot, "runtime", "active-launch.test.json");
+		mkdirSync(dirname(statePath), { recursive: true });
+		writeFileSync(
+			statePath,
+			JSON.stringify({
+				activeGlobalPresetPath: TEST_UNDER_TEST_DEFAULT_PRESET_PATH,
+				updatedAt: "2026-05-14T00:00:00.000Z",
+			}),
+			"utf-8",
+		);
 
-	try {
-		const harness = createFakeApiHarness({
-			execResult: {
-				stderr: "chain: @base -> code\n",
-				stdout: '{"network":{"allow":["localhost"]}}\n',
-				code: 0,
-				killed: false,
-			},
-		});
-
-		registerPiFencedExtension(harness.api, {
-			PI_FENCED_LAUNCHER: "1",
-			[PI_FENCED_ACTIVE_LAUNCH_STATE_PATH_ENV]: statePath,
-		});
-
-		const command = harness.commands.get("show-fence-config");
-		assert.ok(command, "show-fence-config command should be registered");
-
-		const customRenders: string[][] = [];
-		const notifications: Array<{ message: string; type: string | undefined }> = [];
-
-		await command!.handler("", {
-			cwd: "/workspace/project",
-			signal: undefined,
-			ui: {
-				custom: async (factory: any) => {
-					const component = await factory(
-						{
-							terminal: { rows: 18 },
-							requestRender: () => {},
-						},
-						{
-							fg: (_color: string, text: string) => text,
-							bold: (text: string) => text,
-						},
-						{
-							matches: () => false,
-						},
-						() => {},
-					);
-					customRenders.push(component.render(120));
-					return undefined;
+		try {
+			const harness = createFakeApiHarness({
+				execResult: {
+					stderr: "chain: @base -> code\n",
+					stdout: '{"network":{"allow":["localhost"]}}\n',
+					code: 0,
+					killed: false,
 				},
-				notify: (message: string, type?: string) => notifications.push({ message, type }),
-			},
-		});
+			});
 
-		assert.deepEqual(harness.execCalls, [
-			{
-				command: "fence",
-				args: [
-					"config",
-					"show",
-					"--settings",
-					TEST_UNDER_TEST_DEFAULT_PRESET_PATH,
-				],
-			},
-		]);
-		assert.equal(customRenders.length, 1);
-		assert.equal(customRenders[0][0], "/show-fence-config (read-only)");
-		assert.match(customRenders[0][1], /READ-ONLY/);
-		assert.ok(customRenders[0].includes("chain: @base -> code"));
-		assert.ok(customRenders[0].includes('{"network":{"allow":["localhost"]}}'));
-		assert.equal(notifications.length, 0);
-	} finally {
-		rmSync(runtimeRoot, { recursive: true, force: true });
-	}
+			registerPiFencedExtension(harness.api, {
+				PI_FENCED_FENCE_BIN: executable,
+				PI_FENCED_LAUNCHER: "1",
+				[PI_FENCED_ACTIVE_LAUNCH_STATE_PATH_ENV]: statePath,
+			});
+
+			const command = harness.commands.get("show-fence-config");
+			assert.ok(command, "show-fence-config command should be registered");
+
+			const customRenders: string[][] = [];
+			const notifications: Array<{ message: string; type: string | undefined }> = [];
+
+			await command!.handler("", {
+				cwd: "/workspace/project",
+				signal: undefined,
+				ui: {
+					custom: async (factory: any) => {
+						const component = await factory(
+							{
+								terminal: { rows: 18 },
+								requestRender: () => {},
+							},
+							{
+								fg: (_color: string, text: string) => text,
+								bold: (text: string) => text,
+							},
+							{
+								matches: () => false,
+							},
+							() => {},
+						);
+						customRenders.push(component.render(120));
+						return undefined;
+					},
+					notify: (message: string, type?: string) => notifications.push({ message, type }),
+				},
+			});
+
+			assert.deepEqual(harness.execCalls, [
+				{
+					command: executable ?? "fence",
+					args: [
+						"config",
+						"show",
+						"--settings",
+						TEST_UNDER_TEST_DEFAULT_PRESET_PATH,
+					],
+				},
+			]);
+			assert.equal(customRenders.length, 1);
+			assert.equal(customRenders[0][0], "/show-fence-config (read-only)");
+			assert.match(customRenders[0][1], /READ-ONLY/);
+			assert.ok(customRenders[0].includes("chain: @base -> code"));
+			assert.ok(customRenders[0].includes('{"network":{"allow":["localhost"]}}'));
+			assert.equal(notifications.length, 0);
+		} finally {
+			rmSync(runtimeRoot, { recursive: true, force: true });
+		}
+	});
+}
+
+test("rejects an invalid Fence override before showing configuration", async (t) => {
+	const root = createPiTempRoot("fence-show-invalid-");
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const statePath = join(root, "state.json");
+	initializeActiveLaunchState(statePath, TEST_DEFAULT_PRESET_PATH);
+	const harness = createFakeApiHarness();
+	registerPiFencedExtension(harness.api, {
+		PI_FENCED_LAUNCHER: "1",
+		PI_FENCED_FENCE_BIN: "",
+		[PI_FENCED_ACTIVE_LAUNCH_STATE_PATH_ENV]: statePath,
+	});
+	const notifications: string[] = [];
+
+	await harness.commands.get("show-fence-config")!.handler("", {
+		cwd: root,
+		ui: {
+			custom: () => assert.fail("must not show output from another Fence"),
+			notify: (message: string) => notifications.push(message),
+		},
+	});
+
+	assert.deepEqual(harness.execCalls, []);
+	assert.equal(notifications.length, 1);
+	assert.match(notifications[0], /show-fence-config failed:.*PI_FENCED_FENCE_BIN/);
 });
 
 test("show-fence-config truncates long rendered lines to terminal width", async () => {

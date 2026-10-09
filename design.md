@@ -94,6 +94,21 @@ Responsibilities:
   - warn loudly when unlock mode is active
 - Resolve one active global preset per launcher run from
   `selection.json`
+- Resolve one Fence executable per fenced launcher run through
+  `launcher/fence-executable.ts`:
+  - `PI_FENCED_FENCE_BIN` accepts an absolute executable file path;
+    unset means PATH lookup, invalid overrides fail without fallback
+  - resolve symlinks to a canonical absolute path before the first
+    Fence invocation
+  - keep that path in a private environment snapshot under the same
+    variable, without mutating the caller's environment or saving a
+    preference
+  - pass the snapshot to configuration validation, PI launch, and
+    external apply; child PI inherits it for `/show-fence-config`
+  - reuse it across automatic restarts, without repeating PATH or
+    original-symlink selection
+  - help, preset commands, and direct unfenced PI launches do not
+    resolve Fence
 - In fenced + locked mode, generate a per-run settings overlay under
   the per-user runtime root:
   - `/tmp/pi-fenced-<uid>/runtime/launcher-locked-settings.<run-id>.json`
@@ -112,7 +127,7 @@ Responsibilities:
     only when the existing mode is not already usable as a shared
     sticky tmp directory
 - Launch PI:
-  - fenced default: `fence [-m] --settings <active> -- pi <args>`
+  - fenced default: `<selected-fence> [-m] --settings <active> -- pi <args>`
   - unfenced unlock: `pi <args>`
   - always inject `PI_FENCED_LAUNCHER=1`
 - Restart loop:
@@ -159,7 +174,9 @@ Responsibilities:
 
 `/show-fence-config` flow:
 
-- Run `fence config show --settings <active-global-preset>`.
+- Run the selected executable with `config show --settings <active-global-preset>`.
+- Use `getFenceExecutableCommand(env)` from `launcher/fence-executable.ts`
+  so all callers share override parsing without shell interpretation.
 - Combine stderr+stdout verbatim.
 - Render output in a read-only scrollable viewer.
 
@@ -178,13 +195,14 @@ Responsibilities:
   - `scope` must be `global`
   - `targetPath` must be a preset `.json` file inside
     `<agentDir>/fence/presets/`
-- Validate proposal through Fence tooling.
+- Validate proposal through the selected Fence executable, using the
+  supplied environment rather than the applier's ambient environment.
 - Check `baseSha256` against current target content.
 - Show full-replace unified diff and prompt apply/reject.
 - Apply path:
   - backup original state
   - atomic replace via temp file + rename
-  - post-apply Fence validation
+  - post-apply validation using the same selected Fence executable
   - rollback on failure
 - Cleanup processed request/proposal artifacts.
 
@@ -253,6 +271,18 @@ When fenced and not explicitly unlocked, deny-write protection covers:
 - full `pi-fenced` package root
 - full `<agentDir>/fence` directory
 - `~/.config/fence/fence.json` and parent directory
+- the resolved Fence executable file selected for this run
+
+`SelfProtectionInput.fenceExecutablePath` carries the resolved path into
+`filesystem.denyWrite`. The executable's parent directory is not added
+as a write-denied subtree. Paths containing `*?[]` fail in locked mode
+rather than being silently treated as globs. Unlocked overlays omit
+this protection along with other launcher-added write denies.
+
+This protects the selected pathname through Fence's existing enforcement;
+selection is not an authenticity check or a content snapshot. Libraries
+and helpers used by the executable are not added to protection. Changes
+made outside the sandbox to the resolved file can affect later calls.
 
 Unlock mode (`--allow-self-modify`) intentionally disables this lock for
 that launcher run and is required for `--without-fence` mode.

@@ -42,6 +42,33 @@ test("bin/pi-fenced.js resolves tsx loader when launched from external cwd", () 
 	}
 });
 
+test("preset commands work without a usable Fence", (t) => {
+	const root = createPiTempRoot("fence-presets-no-executable-");
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const home = join(root, "home");
+	mkdirSync(home);
+	const binPath = fileURLToPath(new URL("../bin/pi-fenced.js", import.meta.url));
+
+	for (const args of [["preset", "current"], ["preset", "list"], ["preset", "use", "default-configuration"]]) {
+		const result = spawnSync(process.execPath, [binPath, ...args], {
+			cwd: root,
+			env: {
+				...process.env,
+				HOME: home,
+				PI_CODING_AGENT_DIR: join(home, "agent"),
+				PI_FENCED_FENCE_BIN: "",
+				PATH: "/missing",
+			},
+			encoding: "utf8",
+			timeout: 10000,
+		});
+		assert.equal(result.error, undefined);
+		assert.equal(result.status, 0, result.stderr);
+		assert.match(result.stdout, /default-configuration/);
+		assert.equal(result.stderr, "");
+	}
+});
+
 test("bin/pi-fenced.js --help prints launcher help and then pi help", () => {
 	const tempRoot = createPiTempRoot("pi-fenced-bin-help-");
 	const fakeHomeDir = join(tempRoot, "home");
@@ -66,6 +93,7 @@ test("bin/pi-fenced.js --help prints launcher help and then pi help", () => {
 				...process.env,
 				HOME: fakeHomeDir,
 				PATH: stubBinDir,
+				PI_FENCED_FENCE_BIN: "",
 				PI_CODING_AGENT_DIR: join(fakeHomeDir, ".pi", "agent"),
 			},
 			encoding: "utf-8",

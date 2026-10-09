@@ -5,12 +5,14 @@ import {
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
+	realpathSync,
 	rmSync,
 	writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { createPiTempRoot } from "./tmp-paths.ts";
+import { writeRecordingFence } from "./fence-executable-fixture.ts";
 import {
 	APPLY_CALLER_ENV_KEY,
 	APPLY_CALLER_ENV_VALUE,
@@ -84,6 +86,50 @@ function writeValidRequest(input: {
 function cleanup(paths: TestPaths): void {
 	rmSync(paths.rootDir, { recursive: true, force: true });
 }
+
+test("uses the selected Fence for proposal and post-apply validation", async (t) => {
+	const paths = createTestPaths();
+	t.after(() => cleanup(paths));
+	const executable = join(paths.rootDir, "local build", "fence");
+	const logPath = join(paths.rootDir, "validation.jsonl");
+	writeRecordingFence(executable, logPath);
+	const selected = realpathSync(executable);
+	const requestId = randomUUID();
+	const requestPath = join(paths.controlDir, `request-${requestId}.json`);
+	const proposalPath = join(paths.proposalsDir, `${requestId}.json`);
+	const before = '{"network":{"allowedDomains":[]}}\n';
+	const after = '{"network":{"allowedDomains":["example.com"]}}\n';
+	writeFileSync(paths.targetPath, before);
+	writeFileSync(proposalPath, after);
+	writeValidRequest({ requestPath, requestId, targetPath: paths.targetPath, proposalPath, baseSha256: sha256(before) });
+	const env = {
+		PI_CODING_AGENT_DIR: paths.agentDir,
+		PI_FENCED_FENCE_BIN: selected,
+		PATH: dirname(process.execPath),
+		TEST_FENCE_MARKER: "external apply",
+	};
+
+	const outcome = await runPiFencedApply({
+		env,
+		paths,
+		dependencies: {
+			promptDecision: async () => {
+				env.PI_FENCED_FENCE_BIN = "";
+				return "apply";
+			},
+			print: () => {},
+			warn: () => {},
+		},
+	});
+
+	assert.equal(outcome.type, "applied", outcome.message);
+	assert.equal(readFileSync(paths.targetPath, "utf8"), after);
+	const calls = readFileSync(logPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+	assert.deepEqual(calls, [
+		{ args: ["config", "show", "--settings", proposalPath], selected, marker: "external apply" },
+		{ args: ["config", "show", "--settings", paths.targetPath], selected, marker: "external apply" },
+	]);
+});
 
 test("runPiFencedApply rejects invalid request schema and cleans linked files", async () => {
 	const paths = createTestPaths();

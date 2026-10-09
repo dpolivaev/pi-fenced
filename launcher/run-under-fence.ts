@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { getFenceExecutableCommand } from "./fence-executable.ts";
 
 export interface LaunchSpec {
 	command: string;
@@ -58,7 +59,7 @@ export function buildLaunchSpec(input: BuildLaunchSpecInput): LaunchSpec {
 	args.push("--settings", input.configPath, "--", "pi", ...input.piArgs);
 
 	return {
-		command: "fence",
+		command: getFenceExecutableCommand(env),
 		args,
 		env,
 	};

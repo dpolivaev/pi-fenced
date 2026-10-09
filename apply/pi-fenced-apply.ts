@@ -263,8 +263,9 @@ export async function runPiFencedApply(inputValue: RunPiFencedApplyInput = {}): 
 		...(inputValue.paths ?? {}),
 	};
 
+	const env = { ...(inputValue.env ?? process.env) };
 	const dependencies: ApplyWorkflowDependencies = {
-		validateFenceConfig,
+		validateFenceConfig: (configPath) => validateFenceConfig(configPath, env),
 		promptDecision: defaultPromptDecision,
 		print: (message) => output.write(`${message}\n`),
 		warn: (message) => output.write(`pi-fenced-apply: ${message}\n`),
@@ -325,7 +326,7 @@ export async function runPiFencedApply(inputValue: RunPiFencedApplyInput = {}): 
 	try {
 		assertGlobalTargetPolicy({
 			request,
-			env: inputValue.env,
+			env,
 			homeDir: inputValue.homeDir,
 		});
 	} catch (error) {

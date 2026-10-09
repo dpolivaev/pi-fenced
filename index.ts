@@ -37,6 +37,7 @@ import {
 	inferPresetNameFromPath,
 } from "./launcher/global-presets.ts";
 import { resolvePiFencedRoot } from "./runtime-root.ts";
+import { getFenceExecutableCommand } from "./launcher/fence-executable.ts";
 
 interface FenceConfigChangeRequest {
 	version: 1;
@@ -704,7 +705,7 @@ export function registerPiFencedExtension(
 			const targetPath = resolveGlobalConfigTargetPath(env);
 			try {
 				const result = await pi.exec(
-					"fence",
+					getFenceExecutableCommand(env),
 					["config", "show", "--settings", targetPath],
 					{ cwd: ctx.cwd, signal: ctx.signal },
 				);

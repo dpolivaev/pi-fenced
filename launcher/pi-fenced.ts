@@ -25,6 +25,7 @@ import type { ApplyOutcome } from "../apply/outcome.ts";
 import { ensureBootstrapConfigs } from "./bootstrap-configs.ts";
 import { parseLauncherArguments } from "./cli-options.ts";
 import { validateFenceConfig } from "./config-guard.ts";
+import { PI_FENCED_FENCE_BIN, resolveFenceExecutablePath } from "./fence-executable.ts";
 import { resolveFencePaths, type ResolvedFencePaths } from "./path-resolution.ts";
 import {
 	writeLockedSettingsFile,
@@ -62,12 +63,14 @@ export interface RunPiFencedDependencies {
 	) => void;
 	getPlatform: () => NodeJS.Platform;
 	getHostTmpDir: () => string;
-	validateFenceConfig: (configPath: string) => void;
+	resolveFenceExecutablePath: (env: NodeJS.ProcessEnv) => string;
+	validateFenceConfig: (configPath: string, env: NodeJS.ProcessEnv) => void;
 	prepareMacosFenceTmpDir: () => PrepareMacosFenceTmpDirResult;
 	writeLockedSettingsFile: (input: {
 		activePresetPath: string;
 		fencePaths: Pick<ResolvedFencePaths, "fenceDirectoryPath" | "fenceBaseConfigPath">;
 		launcherPreferencesPath?: string;
+		fenceExecutablePath?: string;
 		includeDenyWrite?: boolean;
 		enableMacosPasteboard?: boolean;
 		allowUnixSockets?: string[];
@@ -214,6 +217,7 @@ function createBaseDependencies(
 		writeLauncherPreferences,
 		getPlatform: () => process.platform,
 		getHostTmpDir: () => tmpdir(),
+		resolveFenceExecutablePath,
 		validateFenceConfig,
 		prepareMacosFenceTmpDir,
 		writeLockedSettingsFile,
@@ -330,7 +334,7 @@ function prepareLaunchContext<TDependencies extends RunPiFencedDependencies>(
 	input: { argv: string[]; env?: NodeJS.ProcessEnv },
 	dependencies: TDependencies,
 ): PreparedLaunchContext<TDependencies> {
-	const env = input.env ?? process.env;
+	const env = { ...(input.env ?? process.env) };
 	const parsed = parseLauncherArguments(input.argv);
 	if (parsed.presetCommand) {
 		throw new Error("preset commands must be handled before launching PI");
@@ -340,6 +344,10 @@ function prepareLaunchContext<TDependencies extends RunPiFencedDependencies>(
 	}
 	for (const warning of parsed.warnings) {
 		dependencies.warn(warning);
+	}
+
+	if (!parsed.withoutFence) {
+		env[PI_FENCED_FENCE_BIN] = dependencies.resolveFenceExecutablePath(env);
 	}
 
 	const paths = dependencies.resolveFencePaths({ env });
@@ -365,7 +373,8 @@ function prepareLaunchContext<TDependencies extends RunPiFencedDependencies>(
 	if (parsed.allowSelfModify) {
 		dependencies.warn(
 			"SELF-MODIFY UNLOCKED (--allow-self-modify): " +
-				"launcher/applier and active Fence config files are writable for this run.",
+				"launcher/applier, Fence executable, and active Fence config files " +
+				"are not write-protected by the launcher for this run.",
 		);
 	}
 
@@ -405,6 +414,7 @@ function prepareLaunchContext<TDependencies extends RunPiFencedDependencies>(
 				fenceBaseConfigPath: paths.fenceBaseConfigPath,
 			},
 			launcherPreferencesPath: paths.preferencesPath,
+			fenceExecutablePath: env[PI_FENCED_FENCE_BIN],
 			includeDenyWrite: !parsed.allowSelfModify,
 			enableMacosPasteboard,
 			allowUnixSockets,
@@ -434,7 +444,7 @@ function launchSinglePiSession(
 	piArgs: string[],
 ): number {
 	if (!context.parsed.withoutFence) {
-		context.dependencies.validateFenceConfig(context.activeSettingsPath);
+		context.dependencies.validateFenceConfig(context.activeSettingsPath, context.env);
 	}
 
 	const spec = context.dependencies.buildLaunchSpec({
