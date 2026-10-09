@@ -6,14 +6,20 @@ Implemented (v1, global scope only).
 
 Finished tasks reflected here:
 
-- `tasks/done/001-global-scope-pi-fenced-runtime-with-external-configuration-apply.md`
-- `tasks/done/002-fence-configuration-schema-and-prompt-hardening.md`
-- `tasks/done/004-persistent-macos-pasteboard-option.md`
-- `tasks/done/005-persistent-macos-temp-unix-sockets-option.md`
+- Global-scope pi-fenced runtime with external configuration apply
+  (`2026-04-21-fence-workflow`).
+- Fence configuration schema and prompt hardening
+  (`2026-04-23-fence-schema-prompt`).
+- Persistent macOS pasteboard access option for pi-fenced
+  (`2026-05-03-pasteboard-option`).
+
+Persistent macOS temp Unix socket access was implemented in commit
+`6f15ca6`; no corresponding task file is recorded.
 
 Deferred work:
 
-- `tasks/backlog/multi-scope-configuration-chain-and-policy-reconciliation.md`
+- Multi-scope configuration chain and policy reconciliation
+  (`2026-04-22-multi-scope-chain`).
 
 ## Context
 

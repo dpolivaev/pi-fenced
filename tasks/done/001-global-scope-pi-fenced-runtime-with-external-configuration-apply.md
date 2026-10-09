@@ -48,8 +48,8 @@
 - **Briefing:**
   Existing architecture notes are in `../pi-fenced/design.md`.
   Deferred multi-scope design (session/workspace selection and chain
-  policy) has been moved to:
-  `../pi-fenced/tasks/backlog/multi-scope-configuration-chain-and-policy-reconciliation.md`.
+  policy) is tracked in Multi-scope configuration chain and policy
+  reconciliation (`2026-04-22-multi-scope-chain`).
 - **Research:**
   Verified current state:
   - Extension scaffold exists and currently uses a scope-selection LLM

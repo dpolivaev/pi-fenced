@@ -1,6 +1,5 @@
 # Task: `/configure-fence` proposal iteration via prefilled follow-up command
 - **Task Identifier:** 2026-05-02-configure-fence-proposal-iteration
-- **Status:** in-progress
 - **Scope:**
   Improve `/configure-fence` rejection UX so users can continue with full
   control by editing a prefilled next command, instead of losing context
@@ -17,11 +16,13 @@
   - Keep external apply contract unchanged (replace-only request file).
   - Keep deterministic prompt + structured tool contract.
   - No direct write to active Fence config; proposal/request artifacts
-    remain under `/tmp/pi-fenced`.
+    remain under the per-user root `/tmp/pi-fenced-<uid>`.
 - **Briefing:**
-  Current handler in `index.ts` returns immediately when
-  `allowChange === false` with message `/configure-fence cancelled by user`.
-  Replace this with a prefill handoff.
+  The rejection follow-up is not implemented. The handler in `index.ts`
+  returns immediately when `allowChange === false` with message
+  `/configure-fence cancelled by user`. The existing editor prefill only
+  supplies `/configure-fence ` when request arguments are missing; it
+  does not preserve a rejected proposal.
 - **Design decision (v1, final):**
   1. On proposal rejection, do not regenerate in-place.
   2. Prefill editor with a follow-up command template using consistent

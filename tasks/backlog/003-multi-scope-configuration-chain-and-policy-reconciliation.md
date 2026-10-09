@@ -1,9 +1,9 @@
 # Task: Multi-scope configuration chain and policy reconciliation
 - **Task Identifier:** 2026-04-22-multi-scope-chain
 - **Scope:**
-  Replace the deferred multi-scope placeholder with a concrete
-  session/workspace/global design for `/configure-fence`, external
-  apply, and launcher-time config composition.
+  Extend the existing global-preset runtime with session/workspace/global
+  configuration for `/configure-fence`, external apply, and launcher-time
+  config composition. Preserve launcher-selected global presets.
 - **Motivation:**
   Users need persistent global defaults, repository-local overrides,
   and temporary session changes without losing deterministic behavior
@@ -34,9 +34,14 @@
     session.
   - Updating one scope must not prune, rewrite, or reconcile other
     scope files; normal precedence resolves disagreement.
-  - Global bootstrap remains `~/.config/fence/fence.json` with
-    `{"extends":"code"}` and `<agentDir>/fence/global.json` with
-    `{"extends":"@base"}`.
+  - Preserve the existing global bootstrap: `~/.config/fence/fence.json`
+    with `{"extends":"code"}`, the preset
+    `<agentDir>/fence/presets/default-configuration.json` with
+    `{"extends":"@base"}`, and `<agentDir>/fence/selection.json` selecting
+    `default-configuration` when selection metadata is missing.
+  - Global scope uses the preset resolved for the current launcher run.
+    Preserve that preset across launcher-controlled restarts; changing
+    the default selection affects future fresh launches only.
   - Workspace and session scope files are overlay bodies; launcher
     owns the runtime chain and injects their `extends` links.
   - Session scope lives at `<workspaceRoot>/.pi/fence/session.json`.
@@ -53,18 +58,18 @@
   - External apply remains replace-only and must validate target
     paths for every scope.
 - **Briefing:**
-  Current code still implements the global-only vertical slice.
-  `index.ts` hardcodes the global target, `launcher/pi-fenced.ts`
-  always launches with global or locked-global settings, and
-  `apply/global-path-policy.ts` rejects non-global requests. At the
-  same time, `configure-fence.ts` and `apply/request-contract.ts`
-  already contain partial multi-scope scaffolding that now needs to be
-  completed around the new single-tool scope model.
+  Multi-scope composition is not implemented. Current code uses one
+  launcher-selected global preset. `index.ts` fixes the scope to global
+  and resolves its target from active launch state; the launcher uses
+  that preset or a runtime overlay extending it. The applier rejects
+  non-global requests. `configure-fence.ts` and
+  `apply/request-contract.ts` contain scope types and helpers, but those
+  do not provide a working multi-scope flow.
 - **Research:**
   Verified current state:
   - `index.ts` uses `resolveGlobalConfigTargetPath()`, always renders
-    `Resolved scope: global (fixed in v1)`, and writes a global-only
-    request envelope.
+    `Resolved scope: global (active launcher preset)`, and writes a
+    global-only request envelope.
   - `configure-fence.ts` still contains unused scope-decision helpers
     and prompt builders that assume `exactly one scope file is active`
     and `no merge`; those assumptions now contradict the target
@@ -72,40 +77,41 @@
   - `apply/request-contract.ts` already parses `scope` as
     `session|workspace|global`, but `apply/global-path-policy.ts`
     rejects anything except `global`.
-  - `launcher/path-resolution.ts` resolves only base/global/
-    preferences paths; there are no workspace or session target
-    helpers.
-  - `launcher/active-session-state.ts` tracks the active session file
-    for relaunch continuity only; that state is useful for reopening
-    the same conversation after apply, but it does not match the new
-    workspace-local session-scope ownership model.
+  - `launcher/path-resolution.ts` resolves Fence base, preset directory,
+    default preset, selection metadata, and launcher preferences paths;
+    there are no workspace or session target helpers.
+  - `launcher/active-launch-state.ts` records the active global preset
+    path and the Pi session file for the current launcher run. The
+    session-file field supports conversation continuity, not ownership
+    of a workspace-local session configuration overlay.
   - Launcher has no lifecycle handling yet for
     `<workspaceRoot>/.pi/fence/session.json`; it neither clears the
     file on fresh non-continue starts nor preserves it as a deliberate
     continuation-scope overlay.
-  - `launcher/pi-fenced.ts` always launches Fence with global or
-    locked-global settings, so effective multi-scope composition does
-    not exist yet.
+  - `launcher/pi-fenced.ts` launches Fence with the selected global
+    preset or a runtime overlay extending it. That overlay adds
+    self-protection and opted-in launcher preferences, not workspace or
+    session scope.
 
 ```plantuml
 @startuml
 participant "PI extension" as Ext
 participant "Request envelope" as Req
 participant "Applier" as Apply
-database "global.json" as Global
+database "Selected global preset" as Global
 participant "Launcher" as Launcher
 
 Ext -> Req : writes scope=global only
 Apply -> Req : rejects non-global
-Launcher -> Global : launch with global\nor locked-global only
+Launcher -> Global : launch with selected preset\nor launcher runtime overlay
 @enduml
 ```
 
 - **Design:**
   Final decisions for this task:
-  1. Remove the separate scope-decision tool call from the command
-     flow. `/configure-fence` will use a single mutation tool that
-     returns both mutation data and the selected scope.
+  1. Keep the existing single mutation-tool call in `/configure-fence`
+     and extend it to return the selected scope with the mutation data.
+     Remove the unused separate scope-decision helpers and prompt.
   2. Deterministic precedence replaces the old reconciliation branch
      work. There is no cross-scope pruning or transactional multi-file
      rewrite in this task.
@@ -113,7 +119,8 @@ Launcher -> Global : launch with global\nor locked-global only
      global, then workspace, then session.
 
   Target scope files:
-  - global: `<agentDir>/fence/global.json`
+  - global: the current launcher's selected preset at
+    `<agentDir>/fence/presets/<presetName>.json`
   - workspace: `<workspaceRoot>/.pi/fence/workspace.json`
   - session: `<workspaceRoot>/.pi/fence/session.json`
   - `workspaceRoot` comes from the current command working tree
@@ -152,7 +159,9 @@ Launcher -> Global : launch with global\nor locked-global only
       and `scope="session"`, and must be an absolute path.
   - Replace `assertGlobalTargetPolicy()` with
     `assertScopedTargetPolicy()`:
-    - `global` target must equal `<agentDir>/fence/global.json`,
+    - `global` targets retain the existing policy: a `.json` file inside
+      `<agentDir>/fence/presets`; the extension targets the preset pinned
+      in active launch state,
     - `workspace` target must equal
       `<workspaceRoot>/.pi/fence/workspace.json`,
     - `session` target must equal
@@ -171,11 +180,11 @@ Launcher -> Global : launch with global\nor locked-global only
     - otherwise launcher deletes
       `<workspaceRoot>/.pi/fence/session.json` before resolving the
       active chain.
-  - Active-session tracking from the restart-loop task remains only
-    for reopening the same PI conversation after apply; it does not
-    determine session-scope config ownership.
+  - Preserve both fields in active launch state: the global preset path
+    pins global scope, while the Pi session file supports conversation
+    continuity and does not determine session-scope config ownership.
   - Launcher resolves the active scope files for the current run:
-    - global is always present after bootstrap,
+    - global is the preset already resolved for that launcher run,
     - workspace is included when
       `<workspaceRoot>/.pi/fence/workspace.json` exists,
     - session is included when
@@ -184,21 +193,22 @@ Launcher -> Global : launch with global\nor locked-global only
   - Launcher writes runtime chain files under `/tmp/pi-fenced-<uid>/runtime`
     so Fence performs the final merge:
     - workspace runtime file = workspace overlay body with injected
-      `extends: <global-config-path>`,
+      `extends: <active-global-preset-path>`,
     - session runtime file = session overlay body with injected
       `extends: <workspace-runtime-path>` when workspace exists,
-      otherwise `extends: <global-config-path>`.
+      otherwise `extends: <active-global-preset-path>`.
   - If workspace or session persistent config declares top-level
     `extends`, launcher fails fast with a clear error because that key
     is launcher-managed for those scopes.
-  - Existing self-protection and pasteboard lock overlay continues to
-    extend the most specific runtime chain file.
+  - The existing runtime overlay for self-protection, pasteboard access,
+    and temp Unix socket access continues to extend the most specific
+    runtime chain file.
 
   Module inventory for implementation review:
   - `configure-fence.ts`
-    - remove old scope-decision schema/prompt path from active flow,
-    - stop using `prompts/configure-fence/scope-analysis.prompt.txt`
-      in the command path,
+    - remove the unused scope-decision schema and prompt builders,
+    - remove the unused
+      `prompts/configure-fence/scope-analysis.prompt.txt` asset,
     - add `scope` support to mutation tool parsing and prompt
       rendering.
   - `index.ts`
@@ -223,7 +233,7 @@ Launcher -> Global : launch with global\nor locked-global only
 @startuml
 participant "Extension" as Ext
 participant "LLM" as LLM
-database "global.json" as Global
+database "Selected global preset" as Global
 database "workspace .pi config" as Workspace
 database "workspace session.json" as Session
 database "/tmp/pi-fenced-<uid>/runtime" as Runtime
