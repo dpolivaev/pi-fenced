@@ -5,7 +5,8 @@ export type ApplyOutcomeType =
 	| "base-hash-mismatch"
 	| "rejected"
 	| "applied"
-	| "apply-failed";
+	| "apply-failed"
+	| "artifact-failed";
 
 export interface ApplyOutcome {
 	type: ApplyOutcomeType;

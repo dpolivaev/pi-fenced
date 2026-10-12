@@ -411,6 +411,23 @@ All control artifacts live under the same per-user root:
 - proposals: `/tmp/pi-fenced-<uid>/proposals/<id>.json`
 - backups: `/tmp/pi-fenced-<uid>/backups/<id>/...`
 
+A request filename supplies its identity: `control/request-<id>.json`
+can refer only to `proposals/<id>.json`. The version-1 JSON `requestId`
+and `proposalPath` must match that pairing exactly. IDs start with an
+ASCII letter or digit and contain only ASCII letters, digits, `.`, `_`,
+or `-`; they are not trimmed or normalized. Supplied JSON paths never
+expand cleanup authority. Unrecognized proposal names and nested files
+are not orphan-cleanup targets.
+
+Artifact operations use pinned directory workers, not unchecked absolute
+pathnames. Symlinked artifact directories or ancestors are rejected;
+macOS system aliases `/tmp` and `/var` are supported through their
+system-owned `/private` destinations. Proposal/request reads reject
+symlinks, special files, and hardlinks. Cleanup can remove a direct leaf
+symlink without touching its target. Backups use fresh, exclusive
+identity directories and exclusive mode-`0600` files; an existing backup
+directory is an error, not permission to overwrite it.
+
 Request contract uses replace-only apply:
 
 - `scope: "global"`
@@ -461,7 +478,9 @@ After startup, launcher runs this loop:
 1. launch PI (fenced by default)
 2. when PI exits, run `pi-fenced-apply`
 3. if no pending request exists, exit with PI exit code
-4. otherwise log outcome and restart PI
+4. if artifact access, cleanup, or helper shutdown fails, log
+   `artifact-failed` and exit with code 1 without restarting or retrying
+5. otherwise log outcome and restart PI
 
 ### `/configure-fence` request flow
 
@@ -483,12 +502,20 @@ From PI:
 - multiple pending requests -> `conflict-cleanup` outcome (drops all
   requests and linked proposals)
 - for a single pending request:
-  - request schema validity
+  - request schema validity and exact filename/JSON identity agreement
+  - proposal path equals the filename-derived paired path
   - `scope === "global"`
   - request target path is a preset `.json` file inside
     `<agentDir>/fence/presets/`
-  - proposal JSON validates through Fence
+  - captured proposal JSON validates through the selected Fence's stdin
+    without reopening the queued starting file; relative file-valued
+    `extends` retains its source-directory meaning in a validation-only
+    copy, leaving other JSON tokens and the applied content unchanged
   - `baseSha256` matches current target content
+
+Only the starting configuration is captured. Fence can separately read
+inherited files through `extends`; the inheritance chain and configuration
+target paths are not hardened by these artifact guards.
 
 Then it prompts **Yes/No**:
 
@@ -509,3 +536,15 @@ Then it prompts **Yes/No**:
 - `apply-failed`: apply or post-apply validation failed; rollback
   attempted; inspect backup under
   `/tmp/pi-fenced-<uid>/backups/<id>/`
+- `artifact-failed`: unsafe artifact access or unsuccessful cleanup/
+  shutdown; launcher exits 1 and does not retry or restart Pi. Confirmed
+  removal lists exclude failed attempts and operations with lost replies.
+
+For `artifact-failed`, inspect the reported operation, remaining queued
+files, target configuration, and backups **outside Fence** before starting
+fresh. Restore safe directory placement and remove only specifically
+identified temporary artifacts after inspection. Do not recursively wipe
+queue or backup directories. A cleanup/shutdown error may follow a
+successful apply; it does not prove unchanged configuration or successful
+rollback. A lost operation reply may conceal a completed deletion and is
+never replayed automatically.

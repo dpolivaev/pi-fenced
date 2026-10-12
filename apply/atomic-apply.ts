@@ -1,11 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 
 export interface AtomicApplyInput {
 	targetPath: string;
 	proposalContent: string;
-	requestId: string;
-	backupsDir: string;
+	createBackup: (original?: string) => Promise<AtomicApplyResult>;
 	validateFenceConfig: (configPath: string) => void;
 }
 
@@ -18,21 +17,10 @@ function toErrorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-export function applyReplaceWithRollback(input: AtomicApplyInput): AtomicApplyResult {
-	const backupDir = join(input.backupsDir, input.requestId);
-	mkdirSync(backupDir, { recursive: true });
-
-	const backupPath = join(backupDir, "target.before.json");
-	const backupMissingMarkerPath = join(backupDir, "target.missing");
-
+export async function applyReplaceWithRollback(input: AtomicApplyInput): Promise<AtomicApplyResult> {
 	const targetExists = existsSync(input.targetPath);
 	const originalContent = targetExists ? readFileSync(input.targetPath, "utf-8") : undefined;
-
-	if (originalContent !== undefined) {
-		writeFileSync(backupPath, originalContent, "utf-8");
-	} else {
-		writeFileSync(backupMissingMarkerPath, "missing\n", "utf-8");
-	}
+	const backup = await input.createBackup(originalContent);
 
 	mkdirSync(dirname(input.targetPath), { recursive: true });
 
@@ -45,10 +33,7 @@ export function applyReplaceWithRollback(input: AtomicApplyInput): AtomicApplyRe
 		replacedTarget = true;
 		input.validateFenceConfig(input.targetPath);
 
-		return {
-			backupPath: originalContent !== undefined ? backupPath : undefined,
-			backupMissingMarkerPath: originalContent === undefined ? backupMissingMarkerPath : undefined,
-		};
+		return backup;
 	} catch (error) {
 		if (existsSync(tempPath)) {
 			unlinkSync(tempPath);

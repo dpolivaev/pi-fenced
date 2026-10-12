@@ -1,5 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, mkdirSync, writeFileSync, renameSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { runPiFencedApply } from "../apply/pi-fenced-apply.ts";
+import { ApplyArtifacts } from "../apply/apply-artifacts.ts";
+import { controlledArtifactWorker } from "./artifact-worker-fixture.ts";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import type { ApplyOutcome } from "../apply/outcome.ts";
@@ -786,4 +790,62 @@ test("runPiFencedWithRestartLoop preserves launcher mode and PI args across rest
 	assert.match(warnings[0], /--fence-monitor ignored in --without-fence mode/);
 	assert.match(warnings.join("\n"), /SELF-MODIFY UNLOCKED/);
 	assert.match(warnings.join("\n"), /apply outcome \[conflict-cleanup\]/);
+});
+
+function artifactLoopDependencies(root: string, starts: { count: number }, warnings: string[], refresh: { count: number }) {
+	return {
+		warn: (message: string) => warnings.push(message),
+		resolveFenceExecutablePath: () => "/test/fence",
+		resolveFencePaths: () => createGlobalPaths(),
+		ensureBootstrapConfigs: () => {},
+		resolveSelectedGlobalPreset: () => createResolvedPreset(),
+		prepareMacosFenceTmpDir: () => ({ path: "/tmp/fence", created: false, permissionsAdjusted: false }),
+		writeLockedSettingsFile: () => ({ settingsPath: join(root, "locked-settings.json"), protectedWritePaths: [] }),
+		createActiveLaunchStatePath: () => join(root, "active-state.json"),
+		validateFenceConfig: () => {},
+		buildLaunchSpec: () => ({ command: "unused", args: [], env: {} }),
+		runLaunchSpec: () => { starts.count++; assert.equal(starts.count, 1, "artifact failure must not restart Pi"); return { exitCode: 0 }; },
+		readActiveLaunchSessionPath: () => { refresh.count++; return undefined; },
+	};
+}
+
+test("ends the run after unsafe artifact access or failed cleanup", async (t) => {
+	for (const problem of ["unsafe directory", "cleanup failure"]) {
+		const root = createPiTempRoot("artifact-loop-"); t.after(() => rmSync(root, { recursive: true, force: true }));
+		const paths = { controlDir: join(root, "control"), proposalsDir: join(root, "proposals"), backupsDir: join(root, "backups") };
+		for (const path of Object.values(paths)) mkdirSync(path);
+		const agentDir = join(root, "agent"); const target = join(agentDir, "fence", "presets", "fixture.json");
+		mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, "{}\n");
+		const proposal = join(paths.proposalsDir, "loop.json"); const request = join(paths.controlDir, "request-loop.json");
+		writeFileSync(proposal, '{"network":{"allowedDomains":[]}}\n');
+		writeFileSync(request, JSON.stringify({ version: 1, requestId: "loop", createdAt: "2026-04-22T00:00:00.000Z", scope: "global", targetPath: target, proposalPath: proposal, mutationType: "replace", baseSha256: createHash("sha256").update("{}\n").digest("hex"), requestedBy: "pi-fenced-extension", summary: "loop test" }));
+		if (problem === "unsafe directory") { renameSync(paths.controlDir, `${paths.controlDir}.original`); symlinkSync(paths.proposalsDir, paths.controlDir); }
+		const operations = controlledArtifactWorker(root, `fileOps.unlinkSync = () => { throw new Error('forced cleanup failure'); };`);
+		const starts = { count: 0 }; const refresh = { count: 0 }; const warnings: string[] = [];
+		const code = await runPiFencedWithRestartLoop({ argv: ["--", "--no-session"], env: { PATH: "/bin" }, dependencies: {
+			...artifactLoopDependencies(root, starts, warnings, refresh),
+			runPiFencedApply: ({ env }) => runPiFencedApply({ paths, env: { ...env, PI_CODING_AGENT_DIR: agentDir }, dependencies: {
+				openArtifacts: (p) => ApplyArtifacts.open(p, operations), validateProposalContent: () => {}, validateFenceConfig: () => {}, promptDecision: async () => "apply", print: () => {}, warn: () => {},
+			} }),
+		} });
+		assert.equal(code, 1); assert.equal(starts.count, 1); assert.equal(refresh.count, 0);
+		assert.match(warnings.join("\n"), /apply outcome \[artifact-failed\]/);
+		if (problem === "cleanup failure") {
+			assert.equal(readFileSync(target, "utf8"), '{"network":{"allowedDomains":[]}}\n');
+			assert.equal(existsSync(request), true); assert.equal(existsSync(proposal), true);
+			assert.equal(readFileSync(join(paths.backupsDir, "loop", "target.before.json"), "utf8"), "{}\n");
+		}
+	}
+});
+
+test("does not retry an artifact failure outcome", async (t) => {
+	const root = createPiTempRoot("artifact-loop-injected-"); t.after(() => rmSync(root, { recursive: true, force: true }));
+	const starts = { count: 0 }; const refresh = { count: 0 }; const warnings: string[] = [];
+	let applies = 0;
+	const code = await runPiFencedWithRestartLoop({ argv: ["--", "--no-session"], env: { PATH: "/bin" }, dependencies: {
+		...artifactLoopDependencies(root, starts, warnings, refresh),
+		runPiFencedApply: async () => { applies++; return { type: "artifact-failed", message: "unsafe artifact access" }; },
+	} });
+	assert.equal(code, 1); assert.equal(starts.count, 1); assert.equal(applies, 1); assert.equal(refresh.count, 0);
+	assert.match(warnings.join("\n"), /unsafe artifact access/);
 });

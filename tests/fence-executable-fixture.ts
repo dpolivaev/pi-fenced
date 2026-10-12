@@ -8,11 +8,13 @@ export function writeExecutableScript(path: string, source: string): void {
 
 export function writeRecordingFence(path: string, logPath: string): void {
 	writeExecutableScript(path, `
-const { appendFileSync } = require("node:fs");
+const { appendFileSync, readFileSync } = require("node:fs");
+const args = process.argv.slice(2);
 appendFileSync(${JSON.stringify(logPath)}, JSON.stringify({
-	args: process.argv.slice(2),
+	args,
 	selected: process.env.PI_FENCED_FENCE_BIN,
 	marker: process.env.TEST_FENCE_MARKER,
+	...(args.includes("/dev/stdin") ? { stdin: readFileSync(0, "utf8") } : {}),
 }) + "\\n");
 `);
 }

@@ -602,6 +602,7 @@ export async function runPiFencedWithRestartLoop(input: RunPiFencedLoopInput): P
 			}
 
 			logApplyOutcome(applyOutcome, dependencies.warn);
+			if (applyOutcome.type === "artifact-failed") return 1;
 			if (!shouldRestartAfterApplyOutcome(applyOutcome)) {
 				return launchExitCode;
 			}

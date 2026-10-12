@@ -192,17 +192,26 @@ Responsibilities:
 
 - Reject direct invocation; allow only launcher handoff via
   `PI_FENCED_APPLY_CALLER=pi-fenced`.
-- Ensure control directories exist.
+- Acquire artifact directories safely using `ApplyArtifacts` and isolated
+  `ArtifactDirectory` workers, including non-recursive directory creation.
 - Enforce pending-request policy:
   - zero requests -> `no-request`
   - multiple requests -> cleanup all requests + linked proposals
-- Parse and validate request envelope.
+- Parse and validate the version-1 request envelope. Filename-derived IDs
+  start with an ASCII letter/digit and contain only ASCII letters/digits,
+  `.`, `_`, or `-`, with no trimming. JSON ID and proposal path must agree
+  exactly with `control/request-<id>.json` and `proposals/<id>.json`.
+  Unvalidated JSON paths never authorize reads or deletions.
 - Enforce global-only target policy:
   - `scope` must be `global`
   - `targetPath` must be a preset `.json` file inside
     `<agentDir>/fence/presets/`
-- Validate proposal through the selected Fence executable, using the
-  supplied environment rather than the applier's ambient environment.
+- Validate captured starting proposal content through the selected Fence
+  executable's `/dev/stdin`, using the supplied environment rather than
+  the applier's ambient environment. Rewrite only the effective relative
+  file-valued `extends` string token in a validation copy; preserve Go
+  decoder key/order/null semantics, other tokens, and numeric precision.
+  The diff and replacement use original captured content.
 - Check `baseSha256` against current target content.
 - Show full-replace unified diff and prompt apply/reject.
 - Apply path:
@@ -210,7 +219,50 @@ Responsibilities:
   - atomic replace via temp file + rename
   - post-apply validation using the same selected Fence executable
   - rollback on failure
-- Cleanup processed request/proposal artifacts.
+- Cleanup only processed filename-derived request/proposal artifacts and
+  recognized direct orphan proposals; leave unrelated names/nested files
+  alone. Keep confirmed partial cleanup results on failure.
+- End the launcher run with `artifact-failed` for unsafe artifact access,
+  unsuccessful cleanup, or worker shutdown failure; never restart/retry.
+
+### Artifact policy and filesystem ownership
+
+`apply/apply-artifacts.ts` owns queue pairing, orphan selection, backup
+placement, and directory lifetimes for one apply attempt.
+`apply/artifact-directory.ts` owns each private IPC child and request
+correlation. `apply/artifact-directory-worker.js` walks physical absolute
+ancestors with no-follow directory opens, compares opened/entered cwd
+identities, and retains descriptors until shutdown. Device/inode values
+use bigint stats and string serialization, never Number conversion.
+The launcher cwd is unchanged; each worker pins its own cwd.
+
+Before operations, workers check retained physical ancestor identities
+with metadata-only `lstat`. Relative entry operations remain pinned even
+if paths are replaced after that check. Only expected system-owned macOS
+`/tmp` and `/var` aliases are mapped; arbitrary symlink ancestors fail.
+Reads require no-follow/nonblocking opens and singly linked regular files.
+Leaf symlink cleanup unlinks the entry, not its target. Missing entries are
+known absence, not unsafe access; cleanup absence is a no-op.
+
+Backups create a fresh ID directory exclusively, retain its descriptor
+while acquiring a child worker, and write `target.before.json` or
+`target.missing` with exclusive no-follow mode-`0600` creation. The atomic
+helper awaits this callback before any target replacement. Existing backup
+directories/files are never overwritten. Workers and descriptors are
+closed even on partial initialization; no worker cache survives an attempt.
+Host-code construction/syscall injection supports deterministic tests and
+is not exposed through queued JSON, CLI flags, or environment selectors.
+
+Unknown/malformed replies, disconnection, and lost replies fail pending
+operations. A lost reply can hide an operation that already completed;
+there is no replay, and only confirmed removals enter outcome arrays.
+Shutdown failure retains known application results and becomes terminal
+rather than escaping to the unexpected-exception restart path.
+
+These guards cover request/proposal access and artifact cleanup/backup
+placement, not configuration-target hardening. Fence's independent
+`extends` reads, even inside the queue, are not captured or confined; the
+starting-content guarantee is not an inheritance-chain snapshot.
 
 ## Prompting and schema hardening (implemented)
 
@@ -301,7 +353,14 @@ that launcher run and is required for `--without-fence` mode.
   outcome.
 - Base hash mismatch: reject and clean request/proposal.
 - Apply failure: rollback attempted from backup.
-- Unexpected apply workflow exception: launcher warns and continues loop.
+- Artifact access, cleanup, or shutdown failure: `artifact-failed`, launcher
+  exits 1 without restart or retry; uncertain artifacts remain for manual
+  inspection outside Fence. Known successful application remains reported
+  as successful even if subsequent cleanup/shutdown fails.
+- Apply/rollback diagnostics do not independently establish final target
+  bytes or successful rollback. Cleanup failure never implies no change.
+- Unrelated unexpected apply workflow exception: launcher warns and
+  continues loop, preserving existing behavior.
 
 ## Deferred design (not implemented yet)
 

@@ -37,6 +37,10 @@ function expectAbsolutePath(value: unknown, fieldName: string): string {
 	return pathValue;
 }
 
+export function isValidRequestId(value: string): boolean {
+	return /^[A-Za-z0-9][A-Za-z0-9._-]*/.exec(value)?.[0] === value;
+}
+
 export function parseFenceConfigApplyRequest(rawContent: string): FenceConfigApplyRequest {
 	let parsedValue: unknown;
 	try {
@@ -78,9 +82,12 @@ export function parseFenceConfigApplyRequest(rawContent: string): FenceConfigApp
 		throw new Error("Invalid request field: createdAt must be ISO-8601");
 	}
 
+	const requestId = expectString(parsed.requestId, "requestId");
+	if (!isValidRequestId(requestId)) throw new Error("Invalid request field: requestId");
+
 	return {
 		version: 1,
-		requestId: expectString(parsed.requestId, "requestId").trim(),
+		requestId,
 		createdAt,
 		scope: scopeValue,
 		targetPath: expectAbsolutePath(parsed.targetPath, "targetPath"),
