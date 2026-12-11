@@ -4,6 +4,11 @@ PI coding agent extension and launcher for running PI in a
 Fence sandbox with a safe, out-of-process Fence policy update
 flow.
 
+## Living Project Documents
+
+- [design.md](design.md) — runtime architecture, configuration ownership,
+  and apply/recovery contracts.
+
 ## Why pi-fenced exists
 
 Running `pi` under Fence is only half of the problem. A practical
@@ -548,3 +553,34 @@ queue or backup directories. A cleanup/shutdown error may follow a
 successful apply; it does not prove unchanged configuration or successful
 rollback. A lost operation reply may conceal a completed deletion and is
 never replayed automatically.
+
+### Java loopback binding on macOS
+
+A Java service can fail while binding loopback under Fence with
+`java.net.SocketException: Operation not permitted`. This was reproduced
+with the Firebase Firestore emulator under Fence 0.1.67 on macOS, despite
+`network.allowLocalBinding` and `network.allowLocalOutbound` being
+enabled.
+
+For that failure, starting the emulator JVM with
+`-Djava.net.preferIPv4Stack=true` allowed Auth and Firestore to start,
+without changing Fence permissions. For example, from a Firebase project
+directory:
+
+```bash
+JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+${JAVA_TOOL_OPTIONS} }-Djava.net.preferIPv4Stack=true" \
+  npx firebase emulators:start --project demo-example --only auth,firestore
+```
+
+Replace `demo-example` with the demo project ID used by your local app.
+This preserves existing `JAVA_TOOL_OPTIONS` and adds the option only for
+this invocation and the JVMs it starts.
+
+- This disables IPv6 for those JVMs. Do not use it for workloads that
+  require IPv6.
+- `-Djava.net.preferIPv6Addresses=true` changes address preference; it is
+  not equivalent to forcing the IPv4 stack and was not verified as a fix
+  for this Firestore failure.
+- This is a targeted workaround, not a requirement for every Java
+  application or an explanation of every bind-permission error.
+- pi-fenced does not set either Java property automatically.
